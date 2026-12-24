@@ -37,8 +37,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
   new MutationObserver(() => { const n = $('#n-cve'); H.querySelector('i').hidden = !n || n.hidden || !+n.textContent.replace('+', ''); }).observe($('#nav'), { subtree: true, childList: true, characterData: true, attributes: true });
 }
 
+/* ---------- mise à jour de l'application ---------- */
+const VERSION = 'd258ecf0e4'; let nouvelle = false;
+const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
+const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { recharger(); sw?.then(r => r?.update()).catch(() => {}); } });
+
 /* ---------- notifications ---------- */
-const sw = navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null);
+const sw = navigator.serviceWorker?.register('sw.js', { updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready).catch(() => null);
 navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.aller === 'string' && e.data.aller.startsWith('#')) location.hash = e.data.aller; });
 const octets = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 export const panneau = async () => {
