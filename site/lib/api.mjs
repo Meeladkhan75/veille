@@ -1,0 +1,385 @@
+// Toutes les réponses de l'application. Sert au serveur local et à la version iPhone : rien ici ne dépend de Node.
+import { deCveOrg, lireCsv, dateIso } from './analyse.mjs';
+import { fiche, correctifsCveOrg, libelleImpact } from './fiche.mjs';
+import { OUTILS } from './outils.mjs';
+import { decrire, motif, remplacant, expliquer, FAMILLE, ORDRE } from './systemes.mjs';
+import { SOURCES } from './sources.mjs';
+import { CAS, MEMO, METHODE } from './formation.mjs';
+import { extraireIoc, requetesChasse, enrichir, PLAYBOOKS } from './soc.mjs';
+
+const JOUR = 864e5;
+const depuis = j => new Date(Date.now() - j * JOUR).toISOString();
+const maintenant = () => new Date().toISOString();
+export class Erreur extends Error { constructor(code, m) { super(m); this.code = code; } }
+const borne = (v, liste, defaut) => { if (v === undefined) return defaut; if (!liste.includes(v)) throw new Erreur(400, `Valeur refusée : ${v}`); return v; };
+const chaine = (v, max = 2000) => (v == null ? '' : String(v).slice(0, max));
+
+const GRAVITES = ['critique', 'elevee', 'moyenne', 'faible'], STATUTS = ['ouvert', 'en_cours', 'contenu', 'clos'];
+const TLP = ['CLEAR', 'GREEN', 'AMBER', 'AMBER+STRICT', 'RED'], TRIAGE = ['a_traiter', 'en_cours', 'corrige', 'non_concerne', 'accepte'], ALERTES = ['nouvelle', 'faux_positif', 'traitee', 'escaladee'];
+const SERVICES = ['nvd', 'virustotal', 'abuseipdb', 'abusech'];
+
+export function creerApi(m, { col, cle, emettre, requete }) {
+  const COLS = `c.id,c.titre,c.description,c.publie,c.modifie,c.cvss,c.cwe,c.produits,c.kev_date,c.kev_echeance,c.kev_ransom,c.ms_exploite,c.signal,c.epss,c.exploite,c.parc,c.priorite,c.date_ref,c.vu,COALESCE(t.statut,'a_traiter') statut`;
+  const DE = 'FROM cve c LEFT JOIN triage t ON t.cve=c.id';
+  const OUVERT = `COALESCE(t.statut,'a_traiter') IN ('a_traiter','en_cours')`;
+  const allege = c => ({ ...c, impact: libelleImpact(c), description: (c.description ?? '').slice(0, 260), produits: (c.produits ?? '').slice(0, 200) });
+
+  // Lignes et colonnes de la carte des risques : exploitation × gravité. Une CVE tombe dans une seule case.
+  const RISQUE = { x: 'c.exploite=1', h: 'c.exploite=0 AND c.epss>=0.5', m: 'c.exploite=0 AND c.epss>=0.01 AND c.epss<0.5', b: 'c.exploite=0 AND COALESCE(c.epss,0)<0.01' };
+  const GRAVE = { c: 'c.cvss>=9', h: 'c.cvss>=7 AND c.cvss<9', m: 'COALESCE(c.cvss,0)<7' };
+  const cas = o => 'CASE ' + Object.entries(o).map(([k, v]) => `WHEN ${v} THEN '${k}'`).join(' ') + ' END';
+  const unJour = p => (/^\d{4}-\d\d-\d\d$/.test(p.get('jour') ?? '') ? p.get('jour') : null);
+
+  function listeCve(p) {
+    const w = ['1=1'], a = [], jr = unJour(p); if (jr) { w.push('substr(c.publie,1,10)=?'); a.push(jr); }
+    if (Object.hasOwn(RISQUE, p.get('risque') ?? '')) w.push(`(${RISQUE[p.get('risque')]})`);
+    if (Object.hasOwn(GRAVE, p.get('grav') ?? '')) w.push(`(${GRAVE[p.get('grav')]})`);
+    const kev = /^\d{1,3}$/.test(p.get('kev') ?? '') ? +p.get('kev') : 0; if (kev) { w.push('c.kev_date>=?'); a.push(depuis(kev).slice(0, 10)); }
+    const jours = jr || kev ? 0 : Math.min(+(p.get('jours') || 30), 100000); if (jours > 0) { w.push('c.date_ref>=?'); a.push(depuis(jours)); }
+    const q = p.get('q')?.trim(); if (q) for (const mot of q.split(/\s+/).slice(0, 6)) { w.push(`(c.id||' '||COALESCE(c.titre,'')||' '||COALESCE(c.produits,'')||' '||COALESCE(c.description,'')) LIKE ? ESCAPE '\\'`); a.push(`%${mot.replace(/[\\%_]/g, '\\$&')}%`); }
+    if (p.get('parc') === '1') w.push('c.parc IS NOT NULL');
+    if (p.get('produit')) { w.push(`('|'||c.parc||'|') LIKE ? ESCAPE '\\'`); a.push(`%|${p.get('produit').replace(/[\\%_]/g, '\\$&')}|%`); }
+    if (p.get('exploite') === '1') w.push('c.exploite=1');
+    if (p.get('critique') === '1') w.push('c.cvss>=9');
+    if (p.get('nouveau') === '1') { w.push('c.vu>=?'); a.push(depuis(1)); }
+    if (/^[1-4]$/.test(p.get('niv') ?? '')) { w.push('c.priorite=?'); a.push(+p.get('niv')); }
+    if (p.get('prio')) { w.push('c.priorite<=?'); a.push(+p.get('prio') || 4); }
+    if (p.get('statut') === 'ouvert') w.push(OUVERT); else if (p.get('statut')) { w.push(`COALESCE(t.statut,'a_traiter')=?`); a.push(p.get('statut')); }
+    const tri = { priorite: 'c.priorite, c.date_ref DESC', date: 'c.date_ref DESC', cvss: 'c.cvss DESC, c.date_ref DESC', epss: 'c.epss DESC, c.date_ref DESC' }[p.get('tri')] ?? 'c.priorite, c.date_ref DESC';
+    const page = Math.max(0, +(p.get('page') || 0) | 0), ou = w.join(' AND ');
+    if (p.get('impact')) { const l = m.tous(`SELECT ${COLS} ${DE} WHERE ${ou} ORDER BY ${tri} LIMIT 5000`, ...a).filter(c => libelleImpact(c) === p.get('impact')); return { total: l.length, page, taille: 60, lignes: l.slice(page * 60, page * 60 + 60).map(allege) }; }
+    return { total: m.un(`SELECT count(*) n ${DE} WHERE ${ou}`, ...a).n, page, taille: 60, lignes: m.tous(`SELECT ${COLS} ${DE} WHERE ${ou} ORDER BY ${tri} LIMIT 60 OFFSET ?`, ...a, page * 60).map(allege) };
+  }
+
+  function niveau() {
+    const n = (s, ...a) => m.un(s, ...a).n, j7 = depuis(7);
+    const kev = n('SELECT count(*) n FROM cve WHERE kev_date>=?', j7.slice(0, 10));
+    const p1 = n(`SELECT count(*) n ${DE} WHERE c.priorite=1 AND c.date_ref>=? AND ${OUVERT}`, depuis(30));
+    const alerte = n(`SELECT count(*) n FROM bulletin WHERE id LIKE 'certfr-alerte:%' AND date>=?`, depuis(14));
+    const inc = n(`SELECT count(*) n FROM incident WHERE statut IN ('ouvert','en_cours') AND gravite='critique'`);
+    const regles = [
+      { texte: 'Failles ajoutées au KEV en 7 jours', valeur: kev, point: kev > 0, court: 'nouvelles failles exploitées, 7 jours', aller: 'cve?kev=7' },
+      { texte: 'Failles P1 non traitées (30 jours)', valeur: p1, point: p1 > 0, court: 'P1 à traiter dans ton parc', aller: 'cve?niv=1&statut=ouvert' },
+      { texte: 'dont au moins 5 P1', valeur: p1 >= 5 ? 'oui' : 'non', point: p1 >= 5, court: 'au moins 5 P1 en même temps', aller: 'cve?niv=1&statut=ouvert' },
+      { texte: 'Alertes CERT-FR (14 j) ou incident critique', valeur: alerte + inc, point: alerte + inc > 0, court: 'alertes CERT-FR, 14 jours', aller: 'bulletins?editeur=CERT-FR%20alertes' },
+    ];
+    return { niveau: 1 + regles.filter(r => r.point).length, regles };
+  }
+
+  function accueil() {
+    const n = (s, ...a) => m.un(s, ...a).n;
+    return {
+      niveau: niveau(),
+      kpi: {
+        p1: n(`SELECT count(*) n ${DE} WHERE c.priorite=1 AND c.date_ref>=? AND ${OUVERT}`, depuis(30)),
+        cve24: n('SELECT count(*) n FROM cve WHERE publie>=?', depuis(1)),
+        bulletins24: n(`SELECT count(*) n FROM bulletin WHERE genre IN ('bulletin','cert') AND date>=?`, depuis(1)),
+        victimes24: n('SELECT count(*) n FROM victime WHERE date>=?', depuis(1)),
+        incidents: n(`SELECT count(*) n FROM incident WHERE statut<>'clos'`),
+        alertes: n(`SELECT count(*) n FROM alerte WHERE statut='nouvelle'`),
+      },
+      priorites: m.tous(`SELECT ${COLS} ${DE} WHERE c.priorite<=2 AND c.date_ref>=? AND ${OUVERT} ORDER BY c.priorite, c.date_ref DESC LIMIT 12`, depuis(30)).map(allege),
+      kev: m.tous(`SELECT ${COLS} ${DE} WHERE c.kev_date IS NOT NULL ORDER BY c.kev_date DESC, c.id DESC LIMIT 10`).map(allege),
+      bulletins: m.tous(`SELECT * FROM bulletin WHERE genre IN ('bulletin','cert') AND parc IS NOT NULL ORDER BY date DESC LIMIT 8`),
+      attaques: m.tous(`SELECT * FROM bulletin WHERE genre='actu' AND attaque=1 ORDER BY date DESC LIMIT 8`),
+      victimes: m.tous('SELECT * FROM victime ORDER BY date DESC LIMIT 8'),
+      france: m.tous(`SELECT * FROM victime WHERE pays='FR' ORDER BY date DESC LIMIT 8`),
+      parJour: m.tous(`SELECT substr(publie,1,10) j, count(*) n, sum(cvss>=9) critiques, sum(parc IS NOT NULL) parc FROM cve WHERE publie>=? GROUP BY j ORDER BY j`, depuis(14)),
+      produits: compterParc(30),
+    };
+  }
+  /** Chiffres des graphiques de la vue d'ensemble. Une case par jour sur 14 jours, même à zéro. */
+  function graphes() {
+    const jours = Array.from({ length: 14 }, (_, i) => depuis(13 - i).slice(0, 10)), d14 = jours[0], d30 = depuis(30);
+    const serie = (l, ks) => { const x = new Map(l.map(r => [r.j, r])); return jours.map(j => ({ j, ...Object.fromEntries(ks.map(k => [k, x.get(j)?.[k] ?? 0])) })); };
+    const compter = (l, f) => { const c = new Map(); for (const x of l) for (const k of [].concat(f(x))) c.set(k, (c.get(k) ?? 0) + 1); return [...c].map(([nom, n]) => ({ nom, n })).sort((a, b) => b.n - a.n); };
+    const parPrio = m.tous(`SELECT c.priorite p, substr(c.date_ref,1,10) j, count(*) n ${DE} WHERE c.date_ref>=? AND ${OUVERT} GROUP BY 1,2`, d30);
+    const urgentes = m.tous(`SELECT c.titre,c.description,c.cwe,c.parc,c.priorite ${DE} WHERE c.priorite<=2 AND c.date_ref>=? AND ${OUVERT}`, d30), prod = new Map();
+    for (const c of urgentes) for (const nom of c.parc?.split('|') ?? []) { const e = prod.get(nom) ?? { nom, p1: 0, p2: 0 }; e['p' + c.priorite]++; prod.set(nom, e); }
+    const AVIS = `genre IN ('bulletin','cert') AND parc IS NOT NULL`;
+    const type = typeAttaque;
+    const presse = m.tous(`SELECT id,titre,url,editeur,date FROM bulletin WHERE genre='actu' AND attaque=1 AND date>=? ORDER BY date DESC`, d14).map(x => ({ ...x, type: type(x.titre) }));
+    const fam = new Map(), sys = systemes().filter(x => !x.ancien);
+    for (const x of sys) { const e = fam.get(x.groupe) ?? { nom: x.groupe, ok: 0, proche: 0, fini: 0 }; e[{ supporte: 'ok', proche: 'proche' }[x.statut] ?? 'fini']++; fam.set(x.groupe, e); }
+    const vic = m.tous('SELECT id,nom,groupe,pays,date FROM victime WHERE date>=? ORDER BY date DESC', d30);
+    return {
+      prio: [1, 2, 3, 4].map(p => { const l = parPrio.filter(x => x.p === p); return { p, total: l.reduce((s, x) => s + x.n, 0), jours: serie(l, ['n']) }; }),
+      impacts: compter(urgentes, libelleImpact), produits: [...prod.values()].sort((a, b) => b.p1 - a.p1 || b.p2 - a.p2),
+      cve: serie(m.tous(`SELECT substr(publie,1,10) j, sum(COALESCE(cvss,0)<9) autres, sum(COALESCE(cvss,0)>=9) critiques FROM cve WHERE publie>=? GROUP BY 1`, d14), ['autres', 'critiques']),
+      bulletins: serie(m.tous(`SELECT substr(date,1,10) j, count(*) n FROM bulletin WHERE ${AVIS} AND date>=? GROUP BY 1`, d14), ['n']),
+      editeurs: m.tous(`SELECT editeur nom, count(*) n FROM bulletin WHERE ${AVIS} AND date>=? GROUP BY 1 ORDER BY 2 DESC`, d14),
+      presse: serie(m.tous(`SELECT substr(date,1,10) j, sum(attaque) attaques, sum(NOT attaque) autres FROM bulletin WHERE genre='actu' AND date>=? GROUP BY 1`, d14), ['attaques', 'autres']),
+      types: compter(presse, x => x.type), articles: presse.slice(0, 6),
+      victimes: { total: vic.length, debut: vic.at(-1)?.date ?? null, pays: compter(vic.filter(x => x.pays), x => x.pays), sansPays: vic.filter(x => !x.pays).length, groupes: compter(vic, x => x.groupe), dernieres: [...vic.filter(x => x.pays === 'FR').slice(0, 3), ...vic.filter(x => x.pays !== 'FR').slice(0, 6)].slice(0, 6) },
+      systemes: ORDRE.map(g => fam.get(g)).filter(Boolean), fins: sys.filter(x => x.statut === 'proche').sort((a, b) => a.jours - b.jours).map(({ id, nom, edition, fin, jours }) => ({ id, nom, edition, fin, jours })),
+      cas: { faits: m.un('SELECT count(*) n FROM entrainement').n, total: CAS.length },
+      alertes: m.tous(`SELECT gravite k, count(*) n FROM alerte WHERE statut='nouvelle' GROUP BY 1`), incidents: m.tous(`SELECT statut k, count(*) n FROM incident GROUP BY 1`),
+    };
+  }
+  /** Chiffres propres à chaque page. */
+  const joursDe = n => Array.from({ length: n }, (_, i) => depuis(n - 1 - i).slice(0, 10));
+  const PAGES = {
+    cve: () => ({
+      prio: m.tous(`SELECT c.priorite p, count(*) n ${DE} WHERE c.parc IS NOT NULL AND c.date_ref>=? AND ${OUVERT} GROUP BY 1`, depuis(30)),
+      risques: m.tous(`SELECT ${cas(RISQUE)} r, ${cas(GRAVE)} g, count(*) n ${DE} WHERE c.parc IS NOT NULL AND c.date_ref>=? AND ${OUVERT} GROUP BY 1,2`, depuis(30)),
+      urgentes: m.tous(`SELECT ${COLS} ${DE} WHERE c.priorite=1 AND c.date_ref>=? AND ${OUVERT} ORDER BY c.date_ref DESC LIMIT 4`, depuis(30)).map(allege),
+      suivi: m.tous(`SELECT COALESCE(t.statut,'a_traiter') k, count(*) n ${DE} WHERE c.priorite<=2 AND c.date_ref>=? GROUP BY 1`, depuis(30)),
+    }),
+    bulletins: () => { const jours = joursDe(14), n = (j, plus = '') => m.un(`SELECT count(*) n FROM bulletin WHERE genre IN ('bulletin','cert') AND date>=?${plus}`, j).n; return { jours, jour: n(jours[13]), semaine: n(jours[7]), parc: n(jours[7], ' AND parc IS NOT NULL'), depuis: jours[7],
+      lire: m.tous(`SELECT id,editeur,titre,date,gravite,parc FROM bulletin WHERE genre IN ('bulletin','cert') AND parc IS NOT NULL AND lower(gravite) IN ('exploitée','critique','critical','alerte') AND date>=? ORDER BY lower(gravite)='alerte' DESC, lower(gravite)='exploitée' DESC, date DESC LIMIT 5`, jours[0]), cases: m.tous(`SELECT editeur nom, substr(date,1,10) j, count(*) n FROM bulletin WHERE genre IN ('bulletin','cert') AND date>=? GROUP BY 1,2`, jours[0]) }; },
+    actus: () => { const jours = joursDe(14); return { jours, cases: m.tous(`SELECT editeur nom, substr(date,1,10) j, count(*) n FROM bulletin WHERE genre='actu' AND date>=? GROUP BY 1,2`, jours[0]), parc: m.tous(`SELECT parc FROM bulletin WHERE genre='actu' AND parc IS NOT NULL AND date>=?`, depuis(30)).flatMap(x => x.parc.split('|')).reduce((o, k) => ({ ...o, [k]: (o[k] ?? 0) + 1 }), {}) }; },
+    darkweb: () => { const jours = joursDe(30), c = new Map(m.tous('SELECT substr(date,1,10) j, count(*) n FROM victime WHERE date>=? GROUP BY 1', jours[0]).map(x => [x.j, x.n])), d = m.un('SELECT min(date) d FROM victime').d?.slice(0, 10);
+      return { jours: jours.filter(j => d && j >= d).map(j => ({ j, n: c.get(j) ?? 0 })), groupes: m.tous('SELECT groupe nom, count(*) n FROM victime WHERE date>=? GROUP BY lower(groupe) ORDER BY 2 DESC LIMIT 14', depuis(30)) }; },
+    outils: () => equipements(),
+    alertes: () => { const jours = joursDe(14), c = new Map(m.tous('SELECT substr(date,1,10) j, count(*) n FROM alerte WHERE date>=? GROUP BY 1', jours[0]).map(x => [x.j, x.n]));
+      return { jours: jours.map(j => ({ j, n: c.get(j) ?? 0 })), gravites: m.tous('SELECT gravite k, count(*) n FROM alerte GROUP BY 1'), origines: m.tous(`SELECT COALESCE(NULLIF(origine,''),'Non précisée') nom, count(*) n FROM alerte GROUP BY 1 ORDER BY 2 DESC LIMIT 8`) }; },
+    incidents: () => ({ statuts: m.tous('SELECT statut k, count(*) n FROM incident GROUP BY 1'), gravites: m.tous(`SELECT gravite k, count(*) n FROM incident GROUP BY 1`), tactiques: m.tous(`SELECT j.value k, count(*) n FROM incident i, json_each(COALESCE(i.tactiques,'[]')) j GROUP BY 1`) }),
+  };
+  const typeAttaque = t => /ransom|rançon|extor/i.test(t) ? 'Ransomware et extorsion' : /breach|leak|fuite|donn[ée]es|data theft|stolen|steal|stole|expos/i.test(t) ? 'Fuite ou vol de données' : 'Piratage et intrusion';
+
+  // ---------- Équipements : tout ce que la base sait sur un produit du parc ----------
+  const concerne = nom => { const f = OUTILS[nom] ?? []; return [`(('|'||COALESCE(parc,'')||'|') LIKE ? ESCAPE '\\'${f.length ? ` OR editeur IN (${f.map(() => '?')})` : ''})`, [`%|${nom.replace(/[\\%_]/g, '\\$&')}|%`, ...f]]; };
+  function equipements() {
+    const cve = new Map(compterParc(30).map(x => [x.nom, x])), t = Date.now(), bul = new Map();
+    for (const b of m.tous(`SELECT parc FROM bulletin WHERE genre IN ('bulletin','cert') AND parc IS NOT NULL AND date>=?`, depuis(30))) for (const k of b.parc.split('|')) bul.set(k, (bul.get(k) ?? 0) + 1);
+    const news = m.tous(`SELECT id,editeur,titre,date,parc FROM bulletin WHERE genre='outil' ORDER BY date DESC`).map(x => ({ ...x, p: x.parc?.split('|') ?? [], s: Math.floor((t - Date.parse(x.date)) / (7 * JOUR)) }));
+    return m.parc().filter(e => e.actif !== false).map(e => {
+      const f = OUTILS[e.nom] ?? [], l = news.filter(x => x.p.includes(e.nom) || f.includes(x.editeur)), c = cve.get(e.nom) ?? {}, semaines = Array(12).fill(0); for (const x of l) if (x.s < 12) semaines[x.s]++;
+      return { nom: e.nom, outil: Object.hasOwn(OUTILS, e.nom), flux: f.length > 0, semaines, nouveautes: semaines.reduce((s, n) => s + n, 0), derniere: l[0] && { id: l[0].id, titre: l[0].titre, date: l[0].date }, bulletins: bul.get(e.nom) ?? 0, cve: c.total ?? 0, critiques: c.critiques ?? 0, exploitees: c.exploitees ?? 0 };
+    });
+  }
+  function equipement(nom) {
+    const e = equipements().find(x => x.nom === nom); if (!e) throw new Erreur(404, 'Équipement absent de ton parc');
+    const [ou, a] = concerne(nom), l = (g, n) => m.tous(`SELECT id,editeur,titre,url,date,gravite FROM bulletin WHERE ${g} AND ${ou} ORDER BY date DESC LIMIT ${n}`, ...a);
+    return { ...e, news: l(`genre='outil'`, 12), avis: l(`genre IN ('bulletin','cert')`, 10), presse: l(`genre='actu'`, 6), cves: m.tous(`SELECT ${COLS} ${DE} WHERE ('|'||c.parc||'|') LIKE ? ESCAPE '\\' AND c.date_ref>=? ORDER BY c.priorite, c.cvss DESC, c.date_ref DESC LIMIT 10`, a[0], depuis(30)).map(allege) };
+  }
+
+  // ---------- Systèmes ----------
+  const systemes = () => { const t = Date.now(); return m.tous('SELECT * FROM fin_support').map(x => decrire(x, t)); };
+  const cvesDe = (x, jours) => { const re = motif(x); return re ? m.tous(`SELECT ${COLS} ${DE} WHERE c.produits LIKE ? AND c.date_ref>=? AND ${OUVERT} ORDER BY c.exploite DESC, c.priorite, c.cvss DESC`, x.produit === 'msexchange' ? '%exchange server%' : '%windows%', depuis(jours)).filter(c => re.test(c.produits)) : null; };
+  function listeSystemes() {
+    const ex = m.tous(`SELECT c.produits ${DE} WHERE c.exploite=1 AND (c.produits LIKE '%windows%' OR c.produits LIKE '%exchange server%') AND c.date_ref>=? AND ${OUVERT}`, depuis(90));
+    return systemes().map(x => { const re = motif(x); return { ...x, exploitees: re ? ex.filter(c => re.test(c.produits)).length : null }; });
+  }
+  function systeme(id) {
+    const l = systemes(), x = l.find(y => y.id === id); if (!x) throw new Erreur(404, 'Version inconnue');
+    const suite = ['supporte'].includes(x.statut) ? null : remplacant(l, x), precis = cvesDe(x, 90);
+    const cves = precis ?? m.tous(`SELECT ${COLS} ${DE} WHERE c.produits LIKE ? AND c.priorite<=2 AND c.date_ref>=? AND ${OUVERT} ORDER BY c.exploite DESC, c.date_ref DESC`, FAMILLE[x.produit] ?? '', depuis(90));
+    return { ...x, ...expliquer(x, suite), suite: suite && { id: suite.id, nom: suite.nom, edition: suite.edition, fin: suite.fin }, precis: !!precis, total: cves.length, exploitees: cves.filter(c => c.exploite).length, cves: cves.slice(0, 12).map(allege) };
+  }
+  function bulletinDe(id) {
+    const b = m.un('SELECT * FROM bulletin WHERE id=?', id ?? ''); if (!b) throw new Erreur(404, 'Publication introuvable');
+    const cves = JSON.parse(b.cves), vues = new Map(cves.slice(0, 60).map(c => [c, m.un(`SELECT ${COLS} ${DE} WHERE c.id=?`, c)]));
+    return { ...b, type: b.attaque ? typeAttaque(b.titre) : null, cves: cves.slice(0, 60).map(c => (vues.get(c) ? allege(vues.get(c)) : { id: c })).sort((x, y) => (x.priorite ?? 9) - (y.priorite ?? 9)), nCves: cves.length,
+      autres: m.tous('SELECT id,titre,date FROM bulletin WHERE editeur=? AND genre=? AND id<>? ORDER BY date DESC LIMIT 5', b.editeur, b.genre, b.id) };
+  }
+  function victime(id) {
+    const v = m.un('SELECT * FROM victime WHERE id=?', id ?? ''); if (!v) throw new Erreur(404, 'Revendication introuvable');
+    const g = m.un('SELECT count(*) n, count(DISTINCT pays) p, min(date) d FROM victime WHERE lower(groupe)=lower(?)', v.groupe);
+    return { ...v, groupeStats: g, autres: m.tous('SELECT id,nom,pays,date FROM victime WHERE lower(groupe)=lower(?) AND id<>? ORDER BY date DESC LIMIT 8', v.groupe, v.id) };
+  }
+
+  function compterParc(j) {
+    const c = new Map();
+    for (const { parc, exploite, cvss } of m.tous('SELECT parc,exploite,cvss FROM cve WHERE parc IS NOT NULL AND date_ref>=?', depuis(j))) for (const p of parc.split('|')) { const e = c.get(p) ?? { nom: p, total: 0, exploitees: 0, critiques: 0 }; e.total++; e.exploitees += exploite; e.critiques += cvss >= 9 ? 1 : 0; c.set(p, e); }
+    return [...c.values()].sort((a, b) => b.exploitees - a.exploitees || b.total - a.total);
+  }
+
+  /** Versions corrigées : lues chez CVE.org à l'ouverture de la fiche, gardées 24 h. */
+  async function correctifs(id) {
+    const r = m.un('SELECT * FROM correctif WHERE cve=?', id);
+    if (r && r.date > depuis(1)) return JSON.parse(r.donnees);
+    const [, an, num] = id.split('-');
+    try {
+      const d = correctifsCveOrg(await (await requete(`https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/${an}/${num.slice(0, -3)}xxx/${id}.json`, { delai: 8e3 })).json());
+      m.exec('INSERT OR REPLACE INTO correctif VALUES(?,?,?)', id, JSON.stringify(d), maintenant()); return d;
+    } catch { return r ? JSON.parse(r.donnees) : null; }
+  }
+
+  async function ficheCve(id) {
+    id = id.toUpperCase(); if (!/^CVE-\d{4}-\d{4,7}$/.test(id)) throw new Erreur(400, 'Identifiant CVE invalide');
+    const lire = () => m.un('SELECT c.*, COALESCE(t.statut,\'a_traiter\') statut, t.note, t.maj triage_maj FROM cve c LEFT JOIN triage t ON t.cve=c.id WHERE c.id=?', id);
+    let c = lire();
+    if (!c) { // absente de la base locale : lecture en direct chez CVE.org
+      const [, an, num] = id.split('-');
+      const r = await requete(`https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/${an}/${num.slice(0, -3)}xxx/${id}.json`, { delai: 20e3 }).catch(e => { throw new Erreur(e.message === 'HTTP 404' ? 404 : 502, e.message === 'HTTP 404' ? `${id} n'existe pas ou n'est pas encore publiée` : 'CVE.org ne répond pas'); });
+      const { rejete, ...x } = deCveOrg(await r.json()); if (rejete) throw new Erreur(404, `${id} a été rejetée`);
+      m.fusionner({ ...x, vu: x.publie }); c = lire();
+    }
+    c = { ...c, ms: JSON.parse(c.ms || 'null') };
+    return { ...c, refs: JSON.parse(c.refs || '[]'), fiche: fiche(c, await correctifs(id)),
+      bulletins: m.tous('SELECT b.genre,b.editeur,b.titre,b.url,b.date,b.resume FROM bulletin_cve x JOIN bulletin b ON b.id=x.bulletin WHERE x.cve=? ORDER BY b.date DESC LIMIT 25', id),
+      incidents: m.tous(`SELECT i.id,i.titre,i.statut FROM incident i, json_each(i.cves) j WHERE j.value=?`, id) };
+  }
+
+  function bulletins(p) {
+    const w = ['1=1'], a = [];
+    const g = p.get('genre'); if (g === 'avis') w.push(`genre IN ('bulletin','cert')`); else if (g) { w.push('genre=?'); a.push(g); }
+    if (p.get('editeur')) { w.push('editeur=?'); a.push(p.get('editeur')); }
+    if (p.get('parc') === '1') w.push('parc IS NOT NULL');
+    if (p.get('attaque') === '1') w.push('attaque=1');
+    if (unJour(p)) { w.push('substr(date,1,10)=?'); a.push(unJour(p)); }
+    if (/^\d{1,3}$/.test(p.get('jours') ?? '')) { w.push('date>=?'); a.push(depuis(+p.get('jours'))); }
+    if (/^\d{4}-\d\d-\d\d$/.test(p.get('depuis') ?? '')) { w.push('date>=?'); a.push(p.get('depuis')); }
+    if (/^\d{1,2}$/.test(p.get('sem') ?? '')) { w.push('date>? AND date<=?'); a.push(depuis((+p.get('sem') + 1) * 7), depuis(+p.get('sem') * 7)); }
+    if (p.get('equip')) { const [ou, b] = concerne(p.get('equip')); w.push(ou); a.push(...b); }
+    const q = p.get('q')?.trim(); if (q) { w.push(`(titre||' '||resume||' '||editeur||' '||cves) LIKE ? ESCAPE '\\'`); a.push(`%${q.replace(/[\\%_]/g, '\\$&')}%`); }
+    const page = Math.max(0, +(p.get('page') || 0) | 0), ou = w.join(' AND ');
+    if (p.get('type')) { const l = m.tous(`SELECT * FROM bulletin WHERE ${ou} AND attaque=1 AND date>=? ORDER BY date DESC`, ...a, depuis(13).slice(0, 10)).filter(b => typeAttaque(b.titre) === p.get('type')); return { total: l.length, page, taille: 60, lignes: l.slice(page * 60, page * 60 + 60).map(b => ({ ...b, cves: JSON.parse(b.cves) })) }; }
+    return { total: m.un(`SELECT count(*) n FROM bulletin WHERE ${ou}`, ...a).n, page, taille: 60, lignes: m.tous(`SELECT * FROM bulletin WHERE ${ou} ORDER BY date DESC LIMIT 60 OFFSET ?`, ...a, page * 60).map(b => ({ ...b, cves: JSON.parse(b.cves) })) };
+  }
+
+  function victimes(p) {
+    const w = ['1=1'], a = [], q = p.get('q')?.trim();
+    if (p.get('pays')) { w.push('pays=?'); a.push(p.get('pays')); }
+    if (unJour(p)) { w.push('substr(date,1,10)=?'); a.push(unJour(p)); }
+    if (/^\d{1,3}$/.test(p.get('jours') ?? '')) { w.push('date>=?'); a.push(depuis(+p.get('jours'))); }
+    if (p.get('groupe')) { w.push('lower(groupe)=lower(?)'); a.push(p.get('groupe')); }
+    if (q) { w.push(`(nom||' '||groupe||' '||COALESCE(secteur,'')||' '||COALESCE(description,'')) LIKE ? ESCAPE '\\'`); a.push(`%${q.replace(/[\\%_]/g, '\\$&')}%`); }
+    const page = Math.max(0, +(p.get('page') || 0) | 0), ou = w.join(' AND '), n = j => m.un('SELECT count(*) n FROM victime WHERE date>=?', depuis(j)).n;
+    return { total: m.un(`SELECT count(*) n FROM victime WHERE ${ou}`, ...a).n, page, taille: 60, lignes: m.tous(`SELECT * FROM victime WHERE ${ou} ORDER BY date DESC LIMIT 60 OFFSET ?`, ...a, page * 60),
+      stats: { debut: m.un('SELECT min(date) d FROM victime').d, j1: n(1), j7: n(7), j30: n(30), groupes30: m.un('SELECT count(DISTINCT lower(groupe)) n FROM victime WHERE date>=?', depuis(30)).n, pays30: m.un('SELECT count(DISTINCT pays) n FROM victime WHERE date>=?', depuis(30)).n,
+        groupes: m.tous('SELECT max(groupe) nom, count(*) n FROM victime WHERE date>=? GROUP BY lower(groupe) ORDER BY n DESC LIMIT 10', depuis(7)), pays: m.tous('SELECT pays nom, count(*) n FROM victime WHERE date>=? AND pays IS NOT NULL GROUP BY pays ORDER BY n DESC LIMIT 10', depuis(30)) } };
+  }
+
+  const editeurs = () => {
+    const st = new Map(col.statut().map(s => [s.nom, s]));
+    const l = m.tous(`SELECT editeur, count(*) total, sum(date>=?) j7, sum(date>=?) j30, max(date) dernier FROM bulletin WHERE genre IN ('bulletin','cert') GROUP BY editeur`, depuis(7), depuis(30));
+    const vus = new Map(l.map(x => [x.editeur, x]));
+    return SOURCES.filter(s => ['bulletin', 'cert'].includes(s.genre)).map(s => ({ nom: s.nom, genre: s.genre, ...(vus.get(s.nom) ?? { total: 0, j7: 0, j30: 0 }), erreur: st.get(s.nom)?.erreur, dernier_ok: st.get(s.nom)?.dernier_ok }));
+  };
+
+  // ---------- Incidents ----------
+  const incident = id => {
+    const i = m.un('SELECT * FROM incident WHERE id=?', +id); if (!i) throw new Erreur(404, 'Incident introuvable');
+    return { ...i, etapes: JSON.parse(i.etapes || '{}'), cves: JSON.parse(i.cves || '[]'), tactiques: JSON.parse(i.tactiques || '[]'), playbook: PLAYBOOKS[i.type] ?? PLAYBOOKS.autre, playbooks: Object.fromEntries(Object.entries(PLAYBOOKS).map(([k, v]) => [k, v.nom])),
+      notes: m.tous('SELECT * FROM incident_note WHERE incident=? ORDER BY id DESC', i.id), iocs: m.tous('SELECT * FROM incident_ioc WHERE incident=? ORDER BY id', i.id), alertes: m.tous('SELECT id,date,titre,gravite,origine,machine,compte FROM alerte WHERE incident=?', i.id) };
+  };
+  const noter = (id, genre, t) => m.exec('INSERT INTO incident_note(incident,date,genre,texte) VALUES(?,?,?,?)', id, maintenant(), genre, t);
+  function creerIncident(b) {
+    const titre = chaine(b.titre, 300).trim(); if (!titre) throw new Erreur(400, 'Le titre est obligatoire');
+    const type = borne(b.type, Object.keys(PLAYBOOKS), 'autre'), t = maintenant();
+    const cves = (Array.isArray(b.cves) ? b.cves : []).filter(c => /^CVE-\d{4}-\d{4,7}$/.test(c)).slice(0, 50);
+    const r = m.exec(`INSERT INTO incident(titre,type,gravite,statut,tlp,origine,responsable,description,tactiques,cves,etapes,detecte,cree) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      titre, type, borne(b.gravite, GRAVITES, 'moyenne'), 'ouvert', borne(b.tlp, TLP, 'AMBER'), chaine(b.origine, 200), chaine(b.responsable, 100), chaine(b.description, 20000), JSON.stringify(PLAYBOOKS[type].tactiques), JSON.stringify(cves), '{}', b.detecte ? dateIso(b.detecte) : t, t);
+    const id = Number(r.lastInsertRowid); noter(id, 'systeme', 'Incident créé');
+    emettre('maj', { quoi: 'incident' }); return incident(id);
+  }
+  function modifierIncident(id, b) {
+    const i = incident(id), maj = {}, t = maintenant();
+    const dire = [];
+    if (b.gravite !== undefined) { maj.gravite = borne(b.gravite, GRAVITES); dire.push(`Gravité : ${maj.gravite}`); }
+    if (b.tlp !== undefined) { maj.tlp = borne(b.tlp, TLP); dire.push(`TLP : ${maj.tlp}`); }
+    if (b.type !== undefined) { maj.type = borne(b.type, Object.keys(PLAYBOOKS)); if (maj.type !== i.type) { maj.etapes = '{}'; maj.tactiques = JSON.stringify(PLAYBOOKS[maj.type].tactiques); dire.push(`Playbook : ${PLAYBOOKS[maj.type].nom}`); } }
+    for (const [k, n] of [['titre', 300], ['responsable', 100], ['description', 20000], ['conclusion', 20000], ['impact', 5000], ['correction', 5000], ['retenir', 5000]]) if (b[k] !== undefined) maj[k] = chaine(b[k], n);
+    if (maj.responsable !== undefined) dire.push(`Responsable : ${maj.responsable || 'aucun'}`);
+    if (b.tactiques !== undefined) maj.tactiques = JSON.stringify([].concat(b.tactiques).map(x => chaine(x, 60)).slice(0, 14));
+    if (b.etape !== undefined) { const e = { ...i.etapes }; const c = chaine(b.etape.cle, 20); if (b.etape.fait) e[c] = t; else delete e[c]; maj.etapes = JSON.stringify(e); dire.push(`${b.etape.fait ? 'Fait' : 'Décoché'} : ${chaine(b.etape.texte, 200)}`); }
+    if (b.statut !== undefined) {
+      maj.statut = borne(b.statut, STATUTS); const rang = STATUTS.indexOf(maj.statut);
+      if (rang >= 1 && !i.pris) maj.pris = t; if (rang >= 2 && !i.contenu) maj.contenu = t; maj.clos = rang === 3 ? (i.clos ?? t) : null;
+      dire.push(`Statut : ${{ ouvert: 'ouvert', en_cours: 'en cours', contenu: 'contenu', clos: 'clos' }[maj.statut]}`);
+    }
+    const k = Object.keys(maj); if (k.length) m.exec(`UPDATE incident SET ${k.map(x => x + '=?').join(',')} WHERE id=?`, ...k.map(x => maj[x]), i.id);
+    for (const d of dire) noter(i.id, 'systeme', d);
+    emettre('maj', { quoi: 'incident' }); return incident(id);
+  }
+  function ajouterIocs(id, l) {
+    const i = incident(id); let n = 0;
+    m.transaction(() => { for (const x of [].concat(l ?? []).slice(0, 500)) if (['ip', 'domaine', 'url', 'email', 'md5', 'sha1', 'sha256'].includes(x.type)) n += Number(m.exec('INSERT OR IGNORE INTO incident_ioc(incident,type,valeur,note,date) VALUES(?,?,?,?,?)', i.id, x.type, chaine(x.valeur, 2000), chaine(x.note, 300), maintenant()).changes); });
+    if (n) noter(i.id, 'systeme', `${n} IOC ajouté(s)`); return incident(id);
+  }
+  const heures = (a, b) => (new Date(b) - new Date(a)) / 36e5;
+  const mediane = l => { if (!l.length) return null; l.sort((a, b) => a - b); const k = l.length >> 1; return l.length % 2 ? l[k] : (l[k - 1] + l[k]) / 2; };
+  const statsIncidents = () => { const l = m.tous('SELECT detecte,pris,clos FROM incident'); return { mtta: mediane(l.filter(i => i.pris).map(i => heures(i.detecte, i.pris))), mttr: mediane(l.filter(i => i.clos).map(i => heures(i.detecte, i.clos))) }; };
+
+  // ---------- Alertes ----------
+  const normGravite = g => { g = chaine(g, 40).toLowerCase(); return /crit|^5$|sev(erity)? ?1/.test(g) ? 'critique' : /high|elev|élev|haut|^4$/.test(g) ? 'elevee' : /low|info|faible|bas|^[12]$/.test(g) ? 'faible' : 'moyenne'; };
+  function ajouterAlerte(b) {
+    const titre = chaine(b.titre, 400).trim(); if (!titre) return 0;
+    const date = b.date ? dateIso(b.date) : maintenant(), detail = chaine(b.detail, 20000), machine = chaine(b.machine, 200), compte = chaine(b.compte, 200);
+    const empreinte = [titre, b.date ? date : maintenant(), machine, compte, chaine(b.reference, 200)].join('|');
+    return Number(m.exec(`INSERT OR IGNORE INTO alerte(date,titre,gravite,origine,machine,compte,detail,statut,cree,empreinte) VALUES(?,?,?,?,?,?,?,'nouvelle',?,?)`, date, titre, normGravite(b.gravite), chaine(b.origine, 100), machine, compte, detail, maintenant(), empreinte).changes);
+  }
+  function importer(csv, origine) {
+    const l = lireCsv(chaine(csv, 20_000_000)); if (!l.length) throw new Erreur(400, 'Aucune ligne trouvée dans ce fichier');
+    const cols = Object.keys(l[0]), trouver = (...r) => { for (const re of r) { const c = cols.find(x => re.test(x)); if (c) return c; } };
+    const c = { titre: trouver(/^(title|titre|alert ?name|alert ?title|incident ?name|rule_?name|search_name|detect_?name|nom)$/i, /title|titre|name|rule/i), gravite: trouver(/^(severity|gravit[eé]|urgency|priority|s[eé]v[eé]rit[eé])/i, /severity|urgency/i),
+      date: trouver(/^(_time|timestamp|time ?generated|first ?activity|created|date|detect_?time)/i, /time|date/i), machine: trouver(/^(devicename|computername|hostname|host|dest|machine|impacted devices?)$/i, /device|host|computer/i), compte: trouver(/^(user|username|account|compte|userprincipalname|impacted users?)$/i, /user|account/i), reference: trouver(/^(incident ?id|alert ?id|event_id|detect(ion)?_?id|id)$/i) };
+    if (!c.titre) throw new Erreur(400, `Colonne de titre introuvable. Colonnes lues : ${cols.slice(0, 12).join(', ')}`);
+    let n = 0; m.transaction(() => { for (const x of l.slice(0, 20000)) n += ajouterAlerte({ titre: x[c.titre], gravite: x[c.gravite], date: x[c.date], machine: x[c.machine], compte: x[c.compte], reference: x[c.reference], origine: chaine(origine, 100) || 'Import CSV', detail: Object.entries(x).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join('\n') }); });
+    emettre('maj', { quoi: 'alerte' }); return { ajoutees: n, lues: l.length, doublons: l.length - n, colonnes: c };
+  }
+
+  // ---------- Textes à partager ----------
+  const fj = d => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '');
+  const nomCve = c => c.titre || (c.description ?? '').slice(0, 140);
+  function brief() {
+    const a = accueil(), L = [`Veille sécurité du ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`, `Niveau de menace : ${a.niveau.niveau}/5`, ''];
+    L.push('À traiter en premier :');
+    for (const c of a.priorites.slice(0, 10)) { L.push(`• P${c.priorite} ${c.id} : ${nomCve(c)}${c.cvss ? ` (CVSS ${c.cvss})` : ''}${c.exploite ? ', exploitée' : ''}${c.kev_echeance ? `, échéance CISA ${fj(c.kev_echeance)}` : ''}`); if (c.parc) L.push(`  Parc : ${c.parc.replaceAll('|', ', ')}`); L.push(`  https://nvd.nist.gov/vuln/detail/${c.id}`); }
+    if (!a.priorites.length) L.push('• Rien en P1 ou P2 sur 30 jours');
+    L.push('', 'Bulletins récents sur le parc :'); for (const b of a.bulletins) L.push(`• ${b.editeur} : ${b.titre} (${fj(b.date)})`, `  ${b.url}`);
+    L.push('', 'Attaques dans l’actualité :'); for (const b of a.attaques.slice(0, 5)) L.push(`• ${b.titre} (${b.editeur}, ${fj(b.date)})`);
+    L.push('', `Revendications ransomware sur 24 h : ${a.kpi.victimes24} (non vérifiées)`); for (const v of a.france.slice(0, 4)) L.push(`• France : ${v.nom}, par ${v.groupe} (${fj(v.date)})`);
+    return L.join('\n');
+  }
+  function passation() {
+    const L = [`Passation SOC du ${new Date().toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}`, ''], d12 = new Date(Date.now() - 12 * 36e5).toISOString();
+    const inc = m.tous(`SELECT * FROM incident WHERE statut<>'clos' ORDER BY CASE gravite WHEN 'critique' THEN 0 WHEN 'elevee' THEN 1 WHEN 'moyenne' THEN 2 ELSE 3 END, id`);
+    L.push(`Incidents ouverts : ${inc.length}`);
+    for (const i of inc) { const x = incident(i.id), tot = x.playbook.phases.reduce((s, p) => s + p.actions.length, 0); L.push(`• #${i.id} [${i.gravite}] ${i.titre}`, `  Statut ${i.statut.replace('_', ' ')}, responsable ${i.responsable || 'aucun'}, playbook ${Object.keys(x.etapes).length}/${tot}`); const note = x.notes.find(n => n.genre === 'note'); if (note) L.push(`  Dernière note : ${note.texte.slice(0, 300)}`);
+      const suite = x.playbook.phases.flatMap((p, a) => p.actions.map((t, b) => [`${a}.${b}`, t])).find(([k]) => !x.etapes[k]); if (suite) L.push(`  Prochaine étape : ${suite[1]}`); }
+    const clos = m.tous('SELECT id,titre FROM incident WHERE clos>=?', d12); L.push('', `Clos sur 12 h : ${clos.length}`); for (const i of clos) L.push(`• #${i.id} ${i.titre}`);
+    const al = m.tous(`SELECT gravite, count(*) n FROM alerte WHERE statut='nouvelle' GROUP BY gravite`); L.push('', `Alertes à qualifier : ${al.reduce((s, a) => s + a.n, 0)}${al.length ? ' (' + al.map(a => `${a.n} ${a.gravite}`).join(', ') + ')' : ''}`);
+    L.push('', 'Failles P1 non traitées :'); for (const c of m.tous(`SELECT ${COLS} ${DE} WHERE c.priorite=1 AND c.date_ref>=? AND ${OUVERT} ORDER BY c.date_ref DESC LIMIT 10`, depuis(30))) L.push(`• ${c.id} : ${nomCve(c)} [${c.statut.replace('_', ' ')}]`);
+    return L.join('\n');
+  }
+
+  // ---------- Routes ----------
+  const R = [
+    ['GET', /^\/api\/sante$/, () => ({ app: 'veille-soc' })],
+    ['GET', /^\/api\/accueil$/, () => accueil()],
+    ['GET', /^\/api\/graphes$/, () => graphes()],
+    ['GET', /^\/api\/graphes\/(cve|bulletins|actus|darkweb|outils|alertes|incidents)$/, ({ x }) => PAGES[x[1]]()],
+    ['GET', /^\/api\/cve$/, ({ p }) => listeCve(p)],
+    ['GET', /^\/api\/cve\/([\w-]+)$/, ({ x }) => ficheCve(x[1])],
+    ['POST', /^\/api\/cve\/([\w-]+)\/triage$/, ({ x, b }) => { m.exec('INSERT INTO triage VALUES(?,?,?,?) ON CONFLICT(cve) DO UPDATE SET statut=excluded.statut,note=excluded.note,maj=excluded.maj', x[1].toUpperCase(), borne(b.statut, TRIAGE, 'a_traiter'), chaine(b.note, 5000), maintenant()); emettre('maj', { quoi: 'cve' }); return ficheCve(x[1]); }],
+    ['GET', /^\/api\/bulletins$/, ({ p }) => bulletins(p)],
+    ['GET', /^\/api\/editeurs$/, () => editeurs()],
+    ['GET', /^\/api\/victimes$/, ({ p }) => victimes(p)],
+    ['GET', /^\/api\/systemes$/, () => ({ ordre: ORDRE, lignes: listeSystemes() })],
+    ['GET', /^\/api\/systeme$/, ({ p }) => systeme(p.get('id'))],
+    ['GET', /^\/api\/equipement$/, ({ p }) => equipement(p.get('nom'))],
+    ['GET', /^\/api\/bulletin$/, ({ p }) => bulletinDe(p.get('id'))],
+    ['GET', /^\/api\/victime$/, ({ p }) => victime(p.get('id'))],
+    ['GET', /^\/api\/sources$/, () => col.statut()],
+    ['POST', /^\/api\/sources\/tout$/, () => { col.toutRelancer(); return {}; }],
+    ['POST', /^\/api\/sources\/([\w-]+)$/, ({ x }) => { if (!col.relancer(x[1])) throw new Erreur(404, 'Source inconnue'); return {}; }],
+    ['GET', /^\/api\/parc$/, () => ({ parc: m.parc(), comptes: compterParc(30), equipements: equipements() })],
+    ['PUT', /^\/api\/parc$/, ({ b }) => { if (!Array.isArray(b.parc) || b.parc.length > 300) throw new Erreur(400, 'Liste invalide'); m.definirParc(b.parc.map(e => ({ nom: chaine(e.nom, 60).replaceAll('|', '/').trim(), termes: [].concat(e.termes ?? []).map(t => chaine(t, 80).trim()).filter(Boolean).slice(0, 20), actif: e.actif !== false })).filter(e => e.nom && e.termes.length)); emettre('maj', { quoi: 'cve' }); return { parc: m.parc(), comptes: compterParc(30) }; }],
+    ['GET', /^\/api\/cles$/, () => Object.fromEntries(SERVICES.map(s => [s, !!cle(s)]))],
+    ['PUT', /^\/api\/cles$/, ({ b }) => { borne(b.service, SERVICES); const c = m.reglage('cles', {}); const v = chaine(b.valeur, 300).trim(); if (v) { if (!/^[\x21-\x7e]+$/.test(v)) throw new Erreur(400, 'Clé invalide'); c[b.service] = v; } else delete c[b.service]; m.regler('cles', c); return Object.fromEntries(SERVICES.map(s => [s, !!cle(s)])); }],
+    ['GET', /^\/api\/alertes$/, ({ p }) => { const s = p.get('statut') || 'nouvelle'; return { comptes: Object.fromEntries(m.tous('SELECT statut,count(*) n FROM alerte GROUP BY statut').map(x => [x.statut, x.n])), lignes: m.tous(`SELECT * FROM alerte WHERE statut=? ORDER BY CASE gravite WHEN 'critique' THEN 0 WHEN 'elevee' THEN 1 WHEN 'moyenne' THEN 2 ELSE 3 END, date DESC LIMIT 300`, s) }; }],
+    ['POST', /^\/api\/alertes$/, ({ b }) => { if (!ajouterAlerte(b)) throw new Erreur(400, 'Titre manquant ou alerte déjà enregistrée'); emettre('maj', { quoi: 'alerte' }); return {}; }],
+    ['POST', /^\/api\/alertes\/import$/, ({ b }) => importer(b.csv, b.origine)],
+    ['PATCH', /^\/api\/alertes\/(\d+)$/, ({ x, b }) => { const r = m.exec('UPDATE alerte SET statut=?, note=COALESCE(?,note) WHERE id=?', borne(b.statut, ALERTES, 'nouvelle'), b.note === undefined ? null : chaine(b.note, 5000), +x[1]); if (!r.changes) throw new Erreur(404, 'Alerte introuvable'); emettre('maj', { quoi: 'alerte' }); return {}; }],
+    ['POST', /^\/api\/alertes\/(\d+)\/escalader$/, ({ x, b }) => { const a = m.un('SELECT * FROM alerte WHERE id=?', +x[1]); if (!a) throw new Erreur(404, 'Alerte introuvable'); if (a.incident) return incident(a.incident);
+      const i = creerIncident({ titre: a.titre, gravite: a.gravite, type: b.type, origine: a.origine, detecte: a.date, description: a.detail });
+      m.exec(`UPDATE alerte SET statut='escaladee', incident=? WHERE id=?`, i.id, a.id); return ajouterIocs(i.id, extraireIoc(a.detail).filter(o => !o.privee && o.type !== 'cve')); }],
+    ['GET', /^\/api\/incidents$/, () => ({ stats: statsIncidents(), playbooks: Object.fromEntries(Object.entries(PLAYBOOKS).map(([k, v]) => [k, v.nom])), lignes: m.tous(`SELECT id,titre,type,gravite,statut,tlp,responsable,detecte,cree,clos,etapes FROM incident ORDER BY statut='clos', CASE gravite WHEN 'critique' THEN 0 WHEN 'elevee' THEN 1 WHEN 'moyenne' THEN 2 ELSE 3 END, id DESC LIMIT 500`).map(i => ({ ...i, fait: Object.keys(JSON.parse(i.etapes || '{}')).length, etapes: undefined, total: (PLAYBOOKS[i.type] ?? PLAYBOOKS.autre).phases.reduce((s, p) => s + p.actions.length, 0) })) })],
+    ['POST', /^\/api\/incidents$/, ({ b }) => creerIncident(b)],
+    ['GET', /^\/api\/incidents\/(\d+)$/, ({ x }) => incident(x[1])],
+    ['PATCH', /^\/api\/incidents\/(\d+)$/, ({ x, b }) => modifierIncident(x[1], b)],
+    ['POST', /^\/api\/incidents\/(\d+)\/notes$/, ({ x, b }) => { const i = incident(x[1]), t = chaine(b.texte, 20000).trim(); if (!t) throw new Erreur(400, 'Note vide'); noter(i.id, 'note', t); return incident(i.id); }],
+    ['POST', /^\/api\/incidents\/(\d+)\/iocs$/, ({ x, b }) => ajouterIocs(x[1], b.iocs)],
+    ['POST', /^\/api\/ioc\/analyser$/, ({ b }) => { const l = extraireIoc(chaine(b.texte, 500_000)); return { iocs: l.map(i => { const c2 = i.type === 'ip' && m.un('SELECT malware FROM ip_c2 WHERE ip=?', i.valeur); const f = i.type === 'cve' && m.un('SELECT exploite,priorite FROM cve WHERE id=?', i.valeur); return { ...i, local: [f && `${f.exploite ? 'Exploitée' : 'CVE suivie'}, P${f.priorite}`, c2 && `C2 ${c2.malware} (Feodo Tracker)`, ...m.tous('SELECT DISTINCT incident FROM incident_ioc WHERE valeur=?', i.valeur).map(o => `Incident #${o.incident}`)].filter(Boolean) }; }), requetes: requetesChasse(l) }; }],
+    ['POST', /^\/api\/ioc\/enrichir$/, ({ b }) => { const [i] = extraireIoc(chaine(b.valeur, 2000)); if (!i) throw new Erreur(400, 'IOC non reconnu'); return enrichir(i, cle, requete); }],
+    ['GET', /^\/api\/formation$/, () => ({ cas: CAS, memo: MEMO, methode: METHODE, resultats: Object.fromEntries(m.tous('SELECT * FROM entrainement').map(r => [r.cas, r])) })],
+    ['POST', /^\/api\/formation\/([a-z]+)$/, ({ x, b }) => { const c = CAS.find(y => y.id === x[1]); if (!c) throw new Erreur(404, 'Cas inconnu'); const total = c.questions.length + 1, s = Math.max(0, Math.min(total, b.score | 0));
+      m.exec('INSERT INTO entrainement VALUES(?,?,?,?,1) ON CONFLICT(cas) DO UPDATE SET score=max(score,excluded.score), date=excluded.date, essais=essais+1', c.id, s, total, maintenant()); return {}; }],
+    ['GET', /^\/api\/brief$/, () => ({ texte: brief() })],
+    ['GET', /^\/api\/passation$/, () => ({ texte: passation() })],
+  ];
+  return R;
+}
