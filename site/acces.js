@@ -24,6 +24,19 @@ export const datee = () => version?.date;
 async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (!r?.change) return; version = r.version; signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 5 * 60e3);
 
+/* ---------- menu latéral ---------- */
+{
+  const H = document.createElement('div'), V = document.createElement('div'), A = $('aside'), R = document.documentElement; H.className = 'haut'; V.className = 'voile';
+  H.innerHTML = '<button type="button" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="tiroir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><i hidden></i></button><a href="#accueil"><img src="logo.svg" alt="" width="30" height="30">Veille SOC</a>';
+  A.id = 'tiroir'; document.querySelector('.app').prepend(H, V); const B = H.querySelector('button');
+  const mettre = o => { R.classList.toggle('menu-ouvert', o); B.setAttribute('aria-expanded', o); if (o) A.querySelector('[aria-current]')?.focus({ preventScroll: true }); };
+  B.onclick = () => mettre(true); V.onclick = () => mettre(false);
+  A.addEventListener('click', e => { if (e.target.closest('a')) { mettre(false); scrollTo(0, 0); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && R.classList.contains('menu-ouvert')) { mettre(false); B.focus(); } });
+  let x = null; A.addEventListener('touchstart', e => { x = e.touches[0].clientX; }, { passive: true }); A.addEventListener('touchend', e => { if (x !== null && e.changedTouches[0].clientX - x < -50) mettre(false); x = null; });
+  new MutationObserver(() => { const n = $('#n-cve'); H.querySelector('i').hidden = !n || n.hidden || !+n.textContent.replace('+', ''); }).observe($('#nav'), { subtree: true, childList: true, characterData: true, attributes: true });
+}
+
 /* ---------- notifications ---------- */
 const sw = navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).catch(() => null);
 navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.aller === 'string' && e.data.aller.startsWith('#')) location.hash = e.data.aller; });

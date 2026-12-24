@@ -50,7 +50,7 @@ const reste = x => x.jours == null ? '<span class="muted">Date non annoncée</sp
 const retirer = (p, noms) => Object.entries(noms).map(([k, f]) => { const v = p.get(k), t = v && f(v); return t ? `<button class="chip" data-f="${k}" data-v="" aria-pressed="true">${esc(t)} ✕</button>` : ''; }).join('');
 let iocTexte = '', iocRes = null, formation = null;
 const VUES = {
-  accueil: { g: 'Veille', t: 'Vue d’ensemble', s: 'Survole un graphique pour le détail, clique pour ouvrir', maj: ['cve', 'bulletin', 'cert', 'actu', 'victime', 'incident', 'alerte'], async r() {
+  accueil: { g: 'Veille', t: 'Vue d’ensemble', s: MOBILE ? 'Touche un graphique pour l’ouvrir' : 'Survole un graphique pour le détail, clique pour ouvrir', maj: ['cve', 'bulletin', 'cert', 'actu', 'victime', 'incident', 'alerte'], async r() {
     const [a, g] = await Promise.all([api('accueil'), api('graphes')]), v = g.victimes;
     const k = (n, t, h, c) => `<a class="kpi" href="${h}" ${c && n ? `style="--c:var(${c})"` : ''}><b>${nb(n)}</b>${t}</a>`;
     const PR = ['', 'Exploitée, dans ton parc', 'Exploitée ailleurs ou critique chez toi', 'Importante', 'À surveiller'];
@@ -203,7 +203,6 @@ async function rendre(garder) {
     $('#vue').innerHTML = h; ouverts.forEach((o, i) => { const d = document.querySelectorAll('#vue details')[i]; if (d) d.open = o; });
     if (arrivee) entree($('#vue')); await V.apres?.(); const cible = versListe && !garder && [...p].length && $('#liste'); versListe = false; if (garder) scrollTo(0, y); else if (cible) scrollTo({ top: cible.getBoundingClientRect().top + scrollY - 70 }); else scrollTo(0, 0);
     if (/^CVE-\d{4}-\d+$/.test(p.get('fiche') ?? '')) { history.replaceState(null, '', '#' + v); ouvrir('cve', p.get('fiche')); }
-    if (MOBILE && arrivee) $('nav [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
     if (f != null) { const q = $('[data-q]'); q?.focus(); q?.setSelectionRange(f, f); }
   } catch (e) { if (n === tour) $('#vue').innerHTML = vide(esc(!MOBILE && e.message === 'Failed to fetch' ? 'Le serveur local ne répond pas. Relance « Lancer.cmd ».' : e.message)); }
 }
