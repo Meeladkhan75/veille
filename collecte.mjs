@@ -50,7 +50,7 @@ x.db.exec(`PRAGMA journal_mode=DELETE; DELETE FROM reglage;
 DELETE FROM cve WHERE exploite=0 AND date_ref<'${ilya(31)}' AND NOT (date_ref>='${ilya(91)}' AND (priorite<=2 OR ${L}));
 UPDATE cve SET refs='[]', description=substr(description,1,170) WHERE priorite=4; UPDATE cve SET ms=NULL, produits=substr(produits,1,160) WHERE priorite=4 AND NOT ${L};
 UPDATE cve SET description=substr(description,1,900) WHERE priorite<4; UPDATE cve SET produits=substr(produits,1,1500) WHERE priorite<4 AND NOT ${L};
-DELETE FROM bulletin WHERE date<'${ilya(31)}' AND genre<>'outil'; UPDATE bulletin SET resume=substr(resume,1,450); UPDATE victime SET description=substr(description,1,220);
+DELETE FROM bulletin WHERE date<'${ilya(31)}' AND genre<>'outil'; UPDATE bulletin SET resume=substr(resume,1,450) WHERE genre<>'outil' OR resume NOT LIKE '%windows%' AND resume NOT LIKE '%exchange%'; UPDATE victime SET description=substr(description,1,220);
 DELETE FROM bulletin_cve WHERE bulletin NOT IN (SELECT id FROM bulletin);`);
 x.regler('veille', { parc: secret.parc, outils: secret.outils, flux: secret.flux }); x.regler('parc', secret.parc); x.db.exec('VACUUM'); x.db.close();
 const paquet = await fermer(cle, sel, readFileSync(MINI)); writeFileSync('site/donnees.bin', paquet);
