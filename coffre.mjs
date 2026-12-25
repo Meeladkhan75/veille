@@ -41,3 +41,16 @@ export async function mdpPlace(cle, type, i) {
   const o = await h(await C.encrypt({ name: 'AES-GCM', iv }, cle, new Uint8Array(32))), A = 'abcdefghjkmnpqrstuvwxyz23456789';
   return `${type}-${[...o.slice(0, 20)].map(x => A[x % 31]).join('').match(/.{5}/g).join('-')}`;
 }
+
+/* Liste des accès : { n, t, i } une place attribuée, { n, t, k } un tout premier accès, { t, x } et { t, m } leurs versions retirées. Un retrait l'emporte toujours, d'où qu'il vienne. */
+export function fusionner(tout) {
+  const mort = new Map(tout.filter(x => !x.n).map(x => [`${x.t}/${x.x ?? x.m}`, x.x === undefined ? { t: x.t, m: x.m } : { t: x.t, x: x.x }])), vif = new Map(), noms = new Set(), sansNo = n => n.replace(/ \(\d+\)$/, '');
+  for (const x of tout) { const id = `${x.t}/${x.i ?? x.k}`; if (!x.n || mort.has(id)) continue; const y = vif.get(id); if (!y) vif.set(id, { n: x.n, t: x.t, i: x.i, k: x.k, d: x.d ?? null }); else { y.d ??= x.d ?? null; if (!y.n.split(' et ').map(sansNo).includes(sansNo(x.n)) && sansNo(y.n) !== sansNo(x.n)) y.n += ` et ${x.n}`; } }
+  const parCle = m => [...m].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(x => x[1]), l = parCle(vif);
+  for (const x of l) { const b = x.n; for (let i = 2; noms.has(x.n.toLowerCase()); i++) x.n = `${b} (${i})`; noms.add(x.n.toLowerCase()); }
+  return [...l, ...parCle(mort)];
+}
+export const enTexte = o => 'VEILLE:' + btoa(Array.from(o, x => String.fromCharCode(x)).join(''));
+export const deTexte = t => Uint8Array.from(atob(String(t).trim().replace(/^VEILLE:/, '').replace(/\s/g, '')), c => c.charCodeAt(0));
+export async function lireListe(cle, octets) { const l = JSON.parse(new TextDecoder().decode(await ouvrirCoffre(cle, octets))); if (!Array.isArray(l)) throw new Error('Liste illisible'); return l; }
+export const fermerListe = (cle, sel, l) => fermer(cle, sel, T.encode(JSON.stringify(l)));
