@@ -1,7 +1,7 @@
 // Tourne à part de l'affichage : déchiffre les données et répond aux mêmes questions que le serveur du PC.
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
-import { deriver, fermer, mdpPlace, ouvrirCoffre, ouvrirPour, PLACES, selDe } from './coffre.mjs';
+import { deriver, deriverBrut, fermer, mdpPlace, ouvrirCoffre, ouvrirPour, PLACES, selDe } from './coffre.mjs';
 
 const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
@@ -61,6 +61,16 @@ const ACTIONS = {
     if (l.some(x => x.n?.toLowerCase() === n.toLowerCase())) throw new Error('Ce prénom est déjà dans la liste.');
     const pris = new Set(l.filter(x => x.t === t).map(x => x.i ?? x.x)), libres = Array.from({ length: PLACES }, (_, i) => i).filter(i => !pris.has(i)); if (!libres.length) throw new Error('Toutes les places sont prises.');
     const i = libres[crypto.getRandomValues(new Uint32Array(1))[0] % libres.length]; l.push({ n, t, i, d: new Date().toISOString() }); await ecrireAcces(l); return mdpPlace(moi.cle, t, i);
+  },
+  // Une personne qui a déjà son mot de passe mais manque dans cette liste : on retrouve sa place.
+  retrouver: async d => {
+    const l = await lireAcces(), n = String(d.nom ?? '').trim().slice(0, 40), mdp = String(d.mdp ?? '').trim(), t = fichierDe(mdp); if (!n) throw new Error('Écris d’abord un prénom.');
+    if (t === 'donnees') throw new Error('Un mot de passe partagé commence par « amis- » ou « equipe- ».'); if (l.some(x => x.n?.toLowerCase() === n.toLowerCase())) throw new Error('Ce prénom est déjà dans la liste.');
+    const r = await fetch(t + '.bin', { cache: 'no-store' }).catch(() => null); if (!r?.ok) throw new Error('Vérification impossible pour l’instant. Réessaie en ligne.');
+    try { await ouvrirPour(await deriver(mdp, moi.sel), new Uint8Array(await r.arrayBuffer())); } catch { throw new Error('Ce mot de passe n’ouvre rien : il est mal copié, ou déjà retiré.'); }
+    const i = (await Promise.all(Array.from({ length: PLACES }, (_, j) => mdpPlace(moi.cle, t, j)))).indexOf(mdp), x = { n, t, d: null, ...(i < 0 ? { k: btoa(Array.from(await deriverBrut(mdp, moi.sel), o => String.fromCharCode(o)).join('')) } : { i }) };
+    const deja = l.find(y => y.n && y.t === t && (x.i === undefined ? y.k === x.k : y.i === x.i)); if (deja) throw new Error(`Ce mot de passe est déjà celui de ${deja.n}.`);
+    l.push(x); await ecrireAcces(l);
   },
   retirer: async d => { await ecrireAcces((await lireAcces()).flatMap(x => (x.n !== d.nom ? [x] : [x.i === undefined ? { t: x.t, m: x.k } : { t: x.t, x: x.i }]))); },
   // D'un appareil à l'autre : la liste voyage chiffrée avec la clé du propriétaire. Un accès retiré d'un côté le reste des deux.

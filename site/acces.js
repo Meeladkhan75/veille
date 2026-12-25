@@ -38,7 +38,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '7206526232'; let nouvelle = false;
+const VERSION = '6872a45d3f'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -58,7 +58,9 @@ const partage = async () => {
   ${l.map(x => `<div class="ft" style="padding:8px 0"><b>${esc(x.n)}</b><span class="muted">${TYPES[x.t]}${x.d ? `, depuis le ${new Date(x.d).toLocaleDateString('fr-FR')}` : ''}</span><button class="btn" data-m="retirer:${esc(x.n)}">Retirer</button></div>`).join('')}
   ${aCopier ? `<div class="note" style="--c:var(--amber)"><b>Retrait pas encore appliqué.</b> Copie la liste, ouvre GitHub, et colle-la dans le secret <b>ACCES</b> à la place de l’ancienne. La collecte suivante ferme l’accès.<div class="tools" style="margin:10px 0 0"><button class="btn hot" data-m="exporter">Copier la liste</button><a class="btn" href="https://github.com/${esc(compte)}/${esc(depot)}/settings/secrets/actions/ACCES" target="_blank" rel="noopener noreferrer">Ouvrir GitHub</a><button class="btn" data-m="applique">C’est fait</button></div></div>` : ''}
   <details style="margin-top:12px"><summary>Voir la même liste sur mon autre appareil</summary><div class="muted" style="margin:8px 0">1. Ici, copie le code et envoie-le-toi. Il est chiffré.<br>2. Sur l’autre appareil, ouvre cette page et colle-le. À refaire après chaque ajout ou retrait.</div>
-  <div class="tools"><button class="btn" data-m="envoyer">Copier le code</button><input type="text" id="pa-code" placeholder="Colle le code ici" aria-label="Code de l’autre appareil" autocomplete="off" style="width:auto;flex:1 1 150px"><button class="btn" data-m="recevoir">Ajouter la liste</button></div></details></div>`;
+  <div class="tools"><button class="btn" data-m="envoyer">Copier le code</button><input type="text" id="pa-code" placeholder="Colle le code ici" aria-label="Code de l’autre appareil" autocomplete="off" style="width:auto;flex:1 1 150px"><button class="btn" data-m="recevoir">Ajouter la liste</button></div></details>
+  <details style="margin-top:12px"${l.length ? '' : ' open'}><summary>Il manque quelqu’un dans la liste</summary><div class="muted" style="margin:8px 0">Son accès marche toujours. Tape son prénom et le mot de passe que tu lui as envoyé : il reviendra dans la liste.</div>
+  <div class="tools"><input type="text" id="pa-qui" placeholder="Prénom" aria-label="Prénom de la personne manquante" maxlength="40" autocomplete="off" style="width:auto;flex:1 1 120px"><input type="text" id="pa-mdp" placeholder="amis-…" aria-label="Son mot de passe" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:auto;flex:1 1 200px"><button class="btn" data-m="retrouver">Remettre dans la liste</button></div></details></div>`;
 };
 export const panneau = async () => {
   await pret; const G = flux.groupe;
@@ -70,6 +72,7 @@ export const panneau = async () => {
 const copierTexte = p => (window.ClipboardItem ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': p.then(t => new Blob([t], { type: 'text/plain' })) })]) : p.then(t => navigator.clipboard.writeText(t)));
 export async function action(k, dire) {
   if (k === 'envoyer') { await copierTexte(demander('envoyer')); return dire('Code copié. Colle-le sur ton autre appareil', '--mint'); }
+  if (k === 'retrouver') { const nom = $('#pa-qui').value.trim(); await demander('retrouver', { nom, mdp: $('#pa-mdp').value }); $('#pa-qui').value = $('#pa-mdp').value = ''; dire(`${nom} est de retour dans la liste`, '--mint'); return true; }
   if (k === 'recevoir') { const code = $('#pa-code').value; if (!code.trim()) return dire('Colle d’abord le code de ton autre appareil.', '--alert'); const n = await demander('recevoir', { code }); $('#pa-code').value = ''; dire(`Liste à jour : ${n} accès`, '--mint'); return true; }
   if (k === 'ajouter') { const nom = $('#pa-nom').value.trim(); cree = { nom, mdp: await demander('ajouter', { nom, type: $('#pa-type').value }) }; $('#pa-nom').value = ''; return true; }
   if (k === 'copier-mdp') { await navigator.clipboard.writeText(cree.mdp); return dire('Mot de passe copié', '--mint'); }
