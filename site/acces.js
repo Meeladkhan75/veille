@@ -21,8 +21,8 @@ const pret = (async () => {
 const signaler = l => { for (const quoi of l) flux.dispatchEvent(new MessageEvent('maj', { data: JSON.stringify({ quoi }) })); };
 export const api = async (u, o = {}) => { await pret; if (o.corps === undefined) return demander('api', { u, meth: 'GET' }); const r = await demander('api', { u, meth: o.m ?? 'POST', corps: JSON.stringify(o.corps) }); if (!/^(ioc|lu)(\/|$)/.test(u)) signaler(['cve', 'alerte', 'incident']); return r; };
 export const datee = () => version?.date;
-async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (!r?.change) return; version = r.version; signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 5 * 60e3);
+async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (r?.ferme) { location.reload(); return; } if (!r?.change) return; version = r.version; signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 60e3);
 
 /* ---------- menu latéral ---------- */
 {
@@ -38,7 +38,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = 'cdd87bff5d'; let nouvelle = false;
+const VERSION = 'b1eec0ffe3'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });

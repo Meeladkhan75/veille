@@ -68,10 +68,16 @@ async function repondre(u, meth, corps) {
   }
   throw new Error('Route inconnue');
 }
+const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github']) await oublier(k); };
 const ACTIONS = {
-  charger: d => charger(d.mdp), api: d => repondre(d.u, d.meth, d.corps),
-  maj: async () => { const v = await enLigne().catch(() => null); if (!v || v.date === version?.date) return { change: false, version: etat() }; await charger(); return { change: true, version: etat() }; },
-  oublier: async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github']) await oublier(k); },
+  charger: async d => { try { return await charger(d.mdp); } catch (e) { if (e?.code === 'mdp' && !d.mdp && (await lire('cle'))?.f !== 'donnees') await vider(); throw e; } }, api: d => repondre(d.u, d.meth, d.corps),
+  // Accès partagé retiré : l'application se ferme et efface ses données, même si elle était déjà ouverte.
+  maj: async () => {
+    const v = await enLigne().catch(() => null); if (!v || v.date === version?.date) return { change: false, version: etat() };
+    try { await charger(); } catch (e) { if (e?.code === 'mdp' && groupe()) { await vider(); return { ferme: true }; } throw e; }
+    return { change: true, version: etat() };
+  },
+  oublier: () => vider(),
   acces: async () => (await lireAcces()).filter(x => x.n).map(({ n, t, d }) => ({ n, t, d })),
   // Liste : { n, t, i } une place attribuée, { t, x } une place fermée pour toujours, { n, t, k } un tout premier accès.
   ajouter: async d => {
