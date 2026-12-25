@@ -69,3 +69,15 @@ jobs:
             git config user.name Meeladkhan75 && git config user.email 191788524+Meeladkhan75@users.noreply.github.com
             git add dernier-mois.txt && git commit -m "Trace mensuelle" && git push
           fi
+  # Programme la collecte suivante, même si celle-ci a échoué. Le planning « schedule » sert de secours si la chaîne s'arrête.
+  suite:
+    needs: veille
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run relais.yml -R "$GITHUB_REPOSITORY" --ref main -f depart="$(date +%s)"
+        env:
+          GH_TOKEN: ${{ github.token }}

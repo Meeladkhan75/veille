@@ -1,0 +1,32 @@
+# Relais : attend le minuteur de l'environnement « attente » (Settings, Environments), puis lance la collecte suivante.
+# Aucune machine ne tourne pendant l'attente. Pour changer le rythme, change le minuteur, pas ce fichier.
+name: Relais
+on:
+  workflow_dispatch:
+    inputs:
+      depart:
+        description: Heure de la demande, en secondes
+        type: string
+        default: ''
+permissions: {}
+# Un seul relais à la fois : chaque collecte remplace le précédent.
+concurrency:
+  group: relais
+  cancel-in-progress: true
+jobs:
+  relancer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: attente
+    permissions:
+      actions: write
+    steps:
+      # Sans minuteur, les collectes s'enchaîneraient sans fin : on s'arrête si l'attente a duré moins de 10 minutes.
+      - run: |
+          case "$DEPART" in ''|*[!0-9]*) echo "Heure de départ absente : arrêt."; exit 0;; esac
+          attendu=$(( $(date +%s) - DEPART ))
+          if [ "$attendu" -lt 600 ]; then echo "::warning::Minuteur absent ou trop court dans l'environnement « attente » : pas de relance."; exit 0; fi
+          gh workflow run veille.yml -R "$GITHUB_REPOSITORY" --ref main
+        env:
+          DEPART: ${{ inputs.depart }}
+          GH_TOKEN: ${{ github.token }}
