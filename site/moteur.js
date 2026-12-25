@@ -79,6 +79,7 @@ async function synchroniser(force, seul) {
 }
 async function repondre(u, meth, corps) {
   if (meth === 'GET' && memo.has(u)) return memo.get(u);
+  if (groupe() && /^(sources|cles)(\/|$)/.test(u)) { if (u === 'cles') return {}; proprio(); }
   const url = new URL('/api/' + u, 'http://local');
   for (const [me, re, f] of R) {
     const x = url.pathname.match(re); if (!x || me !== meth) continue;
