@@ -62,7 +62,16 @@ const ACTIONS = {
     const pris = new Set(l.filter(x => x.t === t).map(x => x.i ?? x.x)), libres = Array.from({ length: PLACES }, (_, i) => i).filter(i => !pris.has(i)); if (!libres.length) throw new Error('Toutes les places sont prises.');
     const i = libres[crypto.getRandomValues(new Uint32Array(1))[0] % libres.length]; l.push({ n, t, i, d: new Date().toISOString() }); await ecrireAcces(l); return mdpPlace(moi.cle, t, i);
   },
-  retirer: async d => { await ecrireAcces((await lireAcces()).flatMap(x => (x.n !== d.nom ? [x] : x.i === undefined ? [] : [{ t: x.t, x: x.i }]))); },
+  retirer: async d => { await ecrireAcces((await lireAcces()).flatMap(x => (x.n !== d.nom ? [x] : [x.i === undefined ? { t: x.t, m: x.k } : { t: x.t, x: x.i }]))); },
+  // D'un appareil à l'autre : la liste voyage chiffrée avec la clé du propriétaire. Un accès retiré d'un côté le reste des deux.
+  envoyer: async () => { proprio(); const o = await fermer(moi.cle, moi.sel, new TextEncoder().encode(JSON.stringify(await lireAcces()))); return 'VEILLE:' + btoa(Array.from(o, x => String.fromCharCode(x)).join('')); },
+  recevoir: async d => {
+    proprio(); let recu; try { recu = JSON.parse(new TextDecoder().decode(await ouvrirCoffre(moi.cle, Uint8Array.from(atob(String(d.code).trim().replace(/^VEILLE:/, '').replace(/\s/g, '')), c => c.charCodeAt(0))))); if (!Array.isArray(recu)) throw 0; } catch { throw new Error('Code illisible. Copie-le en entier depuis ton autre appareil.'); }
+    const tout = [...await lireAcces(), ...recu], id = x => `${x.t}/${x.i ?? x.k}`, mort = new Map(tout.filter(x => !x.n).map(x => [`${x.t}/${x.x ?? x.m}`, x])), vif = new Map();
+    for (const x of tout) { if (!x.n || mort.has(id(x))) continue; const y = vif.get(id(x)); if (!y) vif.set(id(x), { ...x }); else if (!y.n.split(' et ').includes(x.n) && y.n !== x.n) y.n += ` et ${x.n}`; }
+    const noms = new Set(); for (const x of vif.values()) { const b = x.n; for (let i = 2; noms.has(x.n.toLowerCase()); i++) x.n = `${b} (${i})`; noms.add(x.n.toLowerCase()); }
+    await ecrireAcces([...vif.values(), ...mort.values()]); return vif.size;
+  },
   exporter: async () => JSON.stringify((await lireAcces()).filter(x => x.k || x.x !== undefined).map(({ t, k, x }) => ({ t, k, x }))),
 };
 let suite = Promise.resolve();
