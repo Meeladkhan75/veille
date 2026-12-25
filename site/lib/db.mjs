@@ -3,6 +3,7 @@ import { DatabaseSync } from '../shim.js';
 import { mkdirSync } from '../shim.js';
 import { dirname } from '../shim.js';
 import { compilerParc, trouverParc } from './parc.mjs';
+import { paysDe } from './pays.mjs';
 import { PARC_DEFAUT } from './outils.mjs';
 
 export function ouvrir(fichier) {
@@ -42,6 +43,7 @@ export function ouvrir(fichier) {
   CREATE TABLE IF NOT EXISTS entrainement(cas TEXT PRIMARY KEY, score INTEGER, total INTEGER, date TEXT, essais INTEGER);`);
   db.exec('CREATE TABLE IF NOT EXISTS lu(id TEXT PRIMARY KEY, date TEXT, quand TEXT)');
   if (!db.prepare('PRAGMA table_info(cve)').all().some(c => c.name === 'evt')) db.exec('ALTER TABLE cve ADD COLUMN evt TEXT');
+  if (!db.prepare('PRAGMA table_info(bulletin)').all().some(c => c.name === 'pays')) db.exec('ALTER TABLE bulletin ADD COLUMN pays TEXT');
   const cols = db.prepare('PRAGMA table_info(incident)').all().map(c => c.name);
   for (const c of ['impact', 'correction', 'retenir']) if (!cols.includes(c)) db.exec(`ALTER TABLE incident ADD COLUMN ${c} TEXT`);
   return new Magasin(db);
@@ -118,10 +120,10 @@ class Magasin {
 
   bulletin(b) {
     const avant = this.un('SELECT id,vu FROM bulletin WHERE id=?', b.id);
-    this.exec(`INSERT INTO bulletin(id,genre,editeur,titre,url,date,resume,gravite,cves,attaque,parc,vu) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET titre=excluded.titre,url=excluded.url,date=excluded.date,resume=excluded.resume,gravite=excluded.gravite,cves=excluded.cves,attaque=excluded.attaque,parc=excluded.parc`,
+    this.exec(`INSERT INTO bulletin(id,genre,editeur,titre,url,date,resume,gravite,cves,attaque,parc,vu,pays) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET titre=excluded.titre,url=excluded.url,date=excluded.date,resume=excluded.resume,gravite=excluded.gravite,cves=excluded.cves,attaque=excluded.attaque,parc=excluded.parc,pays=excluded.pays`,
       b.id, b.genre, b.editeur, b.titre, b.url, b.date, b.resume ?? '', b.gravite ?? null, JSON.stringify(b.cves ?? []), b.attaque ? 1 : 0,
-      trouverParc(this.regles, `${b.editeur} ${b.titre}`), b.vu);
+      trouverParc(this.regles, `${b.editeur} ${b.titre}`), b.vu, paysDe(b));
     for (const c of b.cves ?? []) this.exec('INSERT OR IGNORE INTO bulletin_cve VALUES(?,?)', c, b.id);
     return !avant;
   }
