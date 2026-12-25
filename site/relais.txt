@@ -1,13 +1,15 @@
-// Veille SOC : t'envoie un e-mail quand une personne invitée se connecte pour la première fois sur un appareil.
+// Veille SOC : t'envoie un e-mail quand une personne invitée se connecte pour la première fois sur un appareil,
+// et quand quelqu'un touche au code sur GitHub.
 // Ce script reste dans ton compte Google. Ne le partage pas : il contient ton secret.
 const SECRET = '__SECRET__';
+const SECRET_GITHUB = '__GITHUB__';
 const APPAREILS = ['iPhone', 'iPad', 'Android', 'Mac', 'Windows', 'Linux'];
 
 function doGet() { return ContentService.createTextOutput('Relais Veille SOC'); }
 
 function doPost(e) {
   const verrou = LockService.getScriptLock(); let ok = false;
-  try { verrou.waitLock(10000); ok = traiter(JSON.parse(e.postData.contents)); } catch (x) { console.log(String(x)); } finally { verrou.releaseLock(); }
+  try { verrou.waitLock(10000); const g = (e.parameter || {}).g, d = JSON.parse(e.postData.contents); ok = g === undefined ? traiter(d) : g === SECRET_GITHUB && github(d); } catch (x) { console.log(String(x)); } finally { verrou.releaseLock(); }
   return ContentService.createTextOutput(JSON.stringify({ ok: ok })).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -28,6 +30,24 @@ function traiter(d) {
   const quoi = APPAREILS.indexOf(d.q) >= 0 ? d.q : 'appareil inconnu', heure = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy à HH:mm');
   ecrire('Veille SOC : ' + nom + ' vient de se connecter', nom + ' vient de se connecter avec son code.\n\nAppareil : ' + quoi + (vus.length ? ' (appareil n° ' + (vus.length + 1) + ' avec ce code)' : '') + '\nDate : ' + heure + '\n\nTu ne reconnais pas cette connexion ? Ouvre Veille SOC, Sources et réglages, puis Retirer.');
   vus.push(d.a); P.setProperty('vus_' + d.j, JSON.stringify(vus));
+  return true;
+}
+
+// Webhook de GitHub. Les enregistrements normaux de la collecte sont ignorés, tout le reste est signalé.
+function github(d) {
+  const qui = d.sender ? d.sender.login : 'inconnu', depot = d.repository ? d.repository.full_name : '';
+  const fin = '\n\nPar : ' + qui + '\nDépôt : ' + depot + '\n\nC’est toi ou une mise à jour prévue ? Rien à faire.\nSinon, change ton mot de passe GitHub et regarde https://github.com/settings/security-log';
+  const alerter = function (sujet, texte) { ecrire('Veille SOC : ' + sujet, texte + fin); return true; };
+  if (d.zen) return alerter('alerte GitHub activée', 'Tu recevras un e-mail quand quelqu’un touchera au code.');
+  if (d.ref && d.commits) {
+    const c = d.commits, fichiers = []; c.forEach(function (x) { [].concat(x.added || [], x.modified || [], x.removed || []).forEach(function (f) { if (fichiers.indexOf(f) < 0) fichiers.push(f); }); });
+    const normal = qui === 'github-actions[bot]' && !d.forced && !d.deleted && fichiers.length > 0 && c.length < 20 && fichiers.every(function (f) { return f === 'acces.bin' || f === 'dernier-mois.txt'; });
+    if (normal) return true;
+    if (d.deleted) return alerter('une branche a été supprimée', 'Branche : ' + d.ref);
+    return alerter(d.forced ? 'l’historique du code a été réécrit' : 'le code a été modifié', c.slice(0, 10).map(function (x) { return '- ' + String(x.message).split('\n')[0].slice(0, 120); }).join('\n') + '\n\nFichiers : ' + (fichiers.slice(0, 20).join(', ') || 'aucun') + '\nDétail : ' + d.compare);
+  }
+  if (d.member) return alerter('les accès au dépôt GitHub ont changé', 'Compte concerné : ' + d.member.login + '\nAction : ' + d.action);
+  if (d.repository && d.action && ['publicized', 'privatized', 'deleted', 'renamed', 'transferred', 'archived'].indexOf(d.action) >= 0) return alerter('le dépôt GitHub a changé', 'Action : ' + d.action);
   return true;
 }
 
