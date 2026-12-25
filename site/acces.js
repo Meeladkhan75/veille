@@ -39,7 +39,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = 'caa9dd9088'; let nouvelle = false;
+const VERSION = '9fd17f24a4'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -58,8 +58,6 @@ const partage = async () => {
     ${y.signal ? '<div class="tools" style="margin-top:12px"><button class="btn" data-m="sans-signal">Ne plus être prévenu des connexions</button></div>' : ''}${y.cle ? '<div class="tools" style="margin-top:12px"><button class="btn" data-m="sans-cle">Enlever la clé GitHub de cet appareil</button></div>' : `<div class="muted" style="margin:12px 0 6px">Sans clé GitHub, tout se fait à la main.</div><div class="tools"><button class="btn" data-m="exporter">Copier la liste des retraits</button><a class="btn" href="https://github.com/${esc(compte)}/${esc(depot)}/settings/secrets/actions/ACCES" target="_blank" rel="noopener noreferrer">Ouvrir le secret ACCES</a>${aCopier ? '<button class="btn" data-m="applique">C’est fait</button>' : ''}</div><div class="tools" style="margin-top:8px"><button class="btn" data-m="envoyer">Copier la liste pour un autre appareil</button><input type="text" id="pa-code" placeholder="Colle la liste ici" aria-label="Liste de l’autre appareil" autocomplete="off" style="${libre}"><button class="btn" data-m="recevoir">Ajouter</button></div>`}</details>`;
   const etat = y.erreur ? `<div class="note" style="--c:var(--alert)"><b>GitHub n’a pas répondu comme prévu.</b> ${esc(y.erreur)}</div>` : y.cle ? `<div class="muted" style="margin-top:12px">${y.ajour ? `✓ Tout est à jour${y.signal ? '. Un e-mail te prévient à chaque première connexion' : ''}` : '⏳ Mise à jour en cours, environ 2 minutes'}</div>`
     : `<div class="note" style="--c:var(${aCopier ? '--amber' : '--cyan'})"><b>${aCopier ? 'Ton retrait attend ta clé GitHub.' : 'Pour que les retraits se fassent seuls, ajoute ta clé GitHub.'}</b> À faire une seule fois sur cet appareil.<div class="tools" style="margin:10px 0 0"><input type="password" id="pa-cle" placeholder="github_pat_…" aria-label="Clé GitHub" autocomplete="off" style="${libre}"><button class="btn hot" data-m="cle">Activer</button></div></div>`;
-  const garde = !y.signal ? '' : `<details style="margin-top:14px"><summary><b>Être alerté si quelqu’un touche au code</b></summary><ol style="margin:10px 0;padding-left:20px;line-height:1.9">
-    <li><button class="btn" data-m="script">Copier le script</button> et le coller dans <a href="https://script.google.com/home" target="_blank" rel="noopener noreferrer">Google Script</a>, à la place de l’ancien. Enregistrer</li><li>Déployer, Gérer les déploiements, crayon, Version : <b>Nouvelle version</b>, Déployer</li><li><button class="btn" data-m="webhook">Copier l’adresse</button> et la coller dans <a href="https://github.com/${esc(compte)}/${esc(depot)}/settings/hooks/new" target="_blank" rel="noopener noreferrer">GitHub</a>, case <b>Payload URL</b></li><li>Content type : <b>application/json</b>, puis <b>Add webhook</b></li></ol><button class="btn" data-m="tester-webhook">Tester le script</button></details>`;
   const prevenu = !y.cle || y.signal ? '' : `<details style="margin-top:14px"><summary><b>Être prévenu quand quelqu’un se connecte</b></summary><ol style="margin:10px 0;padding-left:20px;line-height:1.9">
     <li><button class="btn" data-m="script">Copier le script</button></li><li><a href="https://script.google.com/create" target="_blank" rel="noopener noreferrer">Ouvrir Google Script</a>, tout effacer, coller, puis enregistrer</li><li>Déployer, Nouveau déploiement, type <b>Application Web</b></li><li>Exécuter en tant que : <b>Moi</b>. Accès : <b>Tout le monde</b>. Puis Déployer et autoriser</li><li>Copier le lien de l’application Web et le coller ici</li></ol>
     <div class="tools"><input type="text" id="pa-relais" placeholder="https://script.google.com/…/exec" aria-label="Lien de l’application Web" autocomplete="off" autocapitalize="off" spellcheck="false" style="${libre}"><button class="btn hot" data-m="signal">Activer</button></div></details>`;
@@ -67,7 +65,7 @@ const partage = async () => {
   <div class="tools" style="margin-top:12px"><input type="text" id="pa-nom" placeholder="Prénom" aria-label="Prénom" maxlength="40" autocomplete="off" style="${libre}"><select id="pa-type" aria-label="Type d’accès" style="width:auto">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="btn hot" data-m="ajouter">Inviter</button></div>
   ${cree ? `<div class="note" style="--c:var(--mint)"><b>Code de ${esc(cree.nom)}</b>, à lui envoyer maintenant :<br><span class="mono" style="overflow-wrap:anywhere;user-select:all">${esc(cree.mdp)}</span><br><button class="btn" data-m="copier-mdp" style="margin-top:8px">Copier le code</button></div>` : ''}
   ${l.map(x => `<div class="ft" style="padding:8px 0"><b>${esc(x.n)}</b><span class="muted">${TYPES[x.t]}</span><button class="btn" data-m="retirer:${esc(x.n)}">Retirer</button></div>`).join('') || '<div class="muted" style="margin-top:12px">Personne dans la liste.</div>'}
-  ${etat}${prevenu}${garde}${options}</div>`;
+  ${etat}${prevenu}${options}</div>`;
 };
 export const panneau = async () => {
   await pret; const G = flux.groupe;
@@ -88,8 +86,6 @@ export async function action(k, dire) {
   if (k === 'copier-mdp') { await navigator.clipboard.writeText(cree.mdp); return dire('Code copié', '--mint'); }
   if (k.startsWith('retirer:')) { const nom = k.slice(8); if (!confirm(`Retirer l’accès de ${nom} ?`)) return; await demander('retirer', { nom }); dire(`${nom} est retiré de la liste`, '--mint'); if (cree?.nom === nom) cree = null; retrait(true); await auto(); return true; }
   if (k === 'script') { await copierTexte(demander('script')); return dire('Script copié. Colle-le dans Google Script', '--mint'); }
-  if (k === 'tester-webhook') { await demander('testerWebhook'); return dire('Le script est bon, un e-mail arrive. S’il n’y a rien quand GitHub envoie, vérifie l’étape 3', '--mint'); }
-  if (k === 'webhook') { await copierTexte(demander('webhook')); return dire('Adresse copiée. Colle-la dans GitHub, case Payload URL', '--mint'); }
   if (k === 'signal') { const u = $('#pa-relais').value; if (!u.trim()) return dire('Colle d’abord le lien de l’application Web.', '--alert'); await demander('signal', { u }); $('#pa-relais').value = ''; await auto(); dire('C’est activé. Un e-mail d’essai arrive', '--mint'); return true; }
   if (k === 'sans-signal') { await demander('signal', { u: '' }); await auto(); dire('Tu ne seras plus prévenu', '--mint'); return true; }
   if (k === 'exporter') { await copierTexte(demander('exporter')); return dire('Liste copiée. Colle-la dans le secret ACCES sur GitHub', '--mint'); }

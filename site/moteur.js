@@ -43,7 +43,7 @@ const ecrireAcces = async l => ecrire('acces', await fermer(moi.cle, moi.sel, ne
 const cleGithub = async () => { const c = await lire('github'); if (!c) return null; try { return new TextDecoder().decode(await ouvrirCoffre(moi.cle, c)); } catch { return null; } };
 /* Première connexion d'une personne invitée : signalée au script Google du propriétaire, avec un jeton tiré du code, jamais le code. */
 const RELAIS = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,}\/exec$/;
-const poster = async (u, d) => { if (!RELAIS.test(u.split('?')[0])) throw new Error('Adresse refusée'); const r = await fetch(u, { method: 'POST', body: JSON.stringify(d), signal: AbortSignal.timeout(20e3) }); return (await r.json()).ok === true; };
+const poster = async (u, d) => { if (!RELAIS.test(u)) throw new Error('Adresse refusée'); const r = await fetch(u, { method: 'POST', body: JSON.stringify(d), signal: AbortSignal.timeout(20e3) }); return (await r.json()).ok === true; };
 const APPAREIL = [['iPhone', /iPhone/], ['iPad', /iPad/], ['Android', /Android/], ['Windows', /Windows/], ['Mac', /Mac/], ['Linux', /Linux/]].find(x => x[1].test(navigator.userAgent))?.[0] ?? '';
 async function prevenir(mdp) {
   if (!groupe()) return; if (mdp) await ecrire('aSignaler', await jeton(await deriverBrut(mdp, moi.sel)));
@@ -127,12 +127,7 @@ const ACTIONS = {
     if (!/^(github_pat_|ghp_)\w{20,}$/.test(c)) throw new Error('Une clé GitHub commence par « github_pat_ ». Copie-la en entier.');
     await ecrire('github', await fermer(moi.cle, moi.sel, new TextEncoder().encode(c))); const r = await synchro(true, true); if (r.erreur) { await oublier('github'); throw new Error(r.erreur); }
   },
-  script: async () => { proprio(); const r = await fetch('relais.txt'); if (!r.ok) throw new Error('Script introuvable. Réessaie en ligne.'); return (await r.text()).replace('__SECRET__', await secretRelais()).replace('__GITHUB__', await mdpPlace(moi.cle, 'github', 0)); },
-  testerWebhook: async () => {
-    let bon; try { bon = await poster(await ACTIONS.webhook(), { zen: 'essai' }); } catch (e) { throw new Error(`Google n’a pas répondu (${e?.name ?? 'erreur'}). Réessaie.`); }
-    if (!bon) throw new Error('C’est encore l’ancien script qui tourne. Refais les étapes 1 et 2, en choisissant bien « Nouvelle version ».');
-  },
-  webhook: async () => { const u = signalDe(await lireAcces())?.u; if (!u) throw new Error('Active d’abord les e-mails de connexion.'); return `${u}?g=${await mdpPlace(moi.cle, 'github', 0)}`; },
+  script: async () => { proprio(); const r = await fetch('relais.txt'); if (!r.ok) throw new Error('Script introuvable. Réessaie en ligne.'); return (await r.text()).replace('__SECRET__', await secretRelais()); },
   signal: async d => {
     const l = await lireAcces(), u = String(d.u ?? '').trim();
     if (u) {
