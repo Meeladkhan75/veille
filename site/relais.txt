@@ -1,0 +1,34 @@
+// Veille SOC : t'envoie un e-mail quand une personne invitée se connecte pour la première fois sur un appareil.
+// Ce script reste dans ton compte Google. Ne le partage pas : il contient ton secret.
+const SECRET = '__SECRET__';
+const APPAREILS = ['iPhone', 'iPad', 'Android', 'Mac', 'Windows', 'Linux'];
+
+function doGet() { return ContentService.createTextOutput('Relais Veille SOC'); }
+
+function doPost(e) {
+  const verrou = LockService.getScriptLock(); let ok = false;
+  try { verrou.waitLock(10000); ok = traiter(JSON.parse(e.postData.contents)); } catch (x) { console.log(String(x)); } finally { verrou.releaseLock(); }
+  return ContentService.createTextOutput(JSON.stringify({ ok: ok })).setMimeType(ContentService.MimeType.JSON);
+}
+
+function traiter(d) {
+  const P = PropertiesService.getScriptProperties();
+  // Ton application : elle donne les prénoms, et demande un e-mail d'essai à l'activation.
+  if (d.s !== undefined) {
+    if (d.s !== SECRET) return false;
+    const noms = {}; Object.keys(d.noms || {}).forEach(function (j) { if (/^[0-9a-f]{40}$/.test(j)) noms['nom_' + j] = String(d.noms[j]).replace(/[\r\n]/g, ' ').slice(0, 90); });
+    P.setProperties(noms);
+    if (d.essai) ecrire('Veille SOC : notifications activées', 'Tu recevras un e-mail quand une personne invitée se connectera pour la première fois sur un appareil.');
+    return true;
+  }
+  // Une personne invitée : son jeton est calculé à partir de son code. Un jeton inconnu est ignoré.
+  if (!/^[0-9a-f]{40}$/.test(d.j) || !/^[0-9a-f-]{36}$/.test(d.a)) return false;
+  const nom = P.getProperty('nom_' + d.j); if (!nom) return false;
+  const vus = JSON.parse(P.getProperty('vus_' + d.j) || '[]'); if (vus.indexOf(d.a) >= 0 || vus.length >= 10) return true;
+  const quoi = APPAREILS.indexOf(d.q) >= 0 ? d.q : 'appareil inconnu', heure = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy à HH:mm');
+  ecrire('Veille SOC : ' + nom + ' vient de se connecter', nom + ' vient de se connecter avec son code.\n\nAppareil : ' + quoi + (vus.length ? ' (appareil n° ' + (vus.length + 1) + ' avec ce code)' : '') + '\nDate : ' + heure + '\n\nTu ne reconnais pas cette connexion ? Ouvre Veille SOC, Sources et réglages, puis Retirer.');
+  vus.push(d.a); P.setProperty('vus_' + d.j, JSON.stringify(vus));
+  return true;
+}
+
+function ecrire(sujet, texte) { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), sujet, texte); }
