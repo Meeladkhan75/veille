@@ -1,0 +1,20 @@
+# Prévient le propriétaire à chaque modification du code, sur toutes les branches.
+name: Alerte
+on: push
+permissions:
+  contents: read
+jobs:
+  prevenir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node alerte.mjs
+        env:
+          VEILLE: ${{ secrets.VEILLE }}
+          ABONNEMENT: ${{ secrets.ABONNEMENT }}
