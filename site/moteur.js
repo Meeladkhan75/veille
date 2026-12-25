@@ -1,4 +1,5 @@
 // Tourne à part de l'affichage : déchiffre les données et répond aux mêmes questions que le serveur du PC.
+import './dates.js';
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
 import { deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, parcDe, PLACES, selDe, signalDe } from './coffre.mjs';

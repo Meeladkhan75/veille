@@ -1,7 +1,9 @@
 // Accès aux données dans l'iPhone : tout se passe dans l'appareil, après déverrouillage.
+import { ANGLAIS } from './dates.js';
+import { boutonLangue } from './langue.js';
 import { $, esc } from './base.js';
 export const MOBILE = true; document.documentElement.classList.add('mobile');
-const w = new Worker('moteur.js', { type: 'module' }), attente = new Map(); let n = 0;
+const w = new Worker(ANGLAIS ? 'moteur.js?l=en' : 'moteur.js', { type: 'module' }), attente = new Map(); let n = 0;
 w.onmessage = ({ data: d }) => { const a = attente.get(d.n); attente.delete(d.n); 'e' in d ? a[1](Object.assign(new Error(d.e), { code: d.code })) : a[0](d.r); };
 const demander = (t, x = {}) => new Promise((ok, ko) => { attente.set(++n, [ok, ko]); w.postMessage({ n, t, ...x }); });
 w.onerror = e => { for (const a of attente.values()) a[1](new Error('Le moteur n’a pas démarré. Il faut iOS 16.4 ou plus.')); attente.clear(); e.preventDefault(); };
@@ -11,7 +13,7 @@ const presenter = () => { const q = $('#qui'), g = { amis: 'Ami', equipe: 'Coll�
 const installee = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, iOS = /iPhone|iPad/.test(navigator.userAgent);
 
 const pret = (async () => {
-  const E = document.createElement('div'); E.className = 'verrou'; E.innerHTML = `<div><img src="icone-192.png" alt="" width="84" height="84"><h1>Veille SOC</h1><p id="vmsg">Ouverture de tes données…</p><form hidden><input type="password" id="vmdp" autocomplete="current-password" placeholder="Mot de passe" aria-label="Mot de passe"><button class="btn hot">Ouvrir</button></form>${iOS && !installee ? '<div class="note"><b>Installe-la d’abord</b><br>Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ». Ouvre ensuite l’icône et tape ton mot de passe là-bas.</div>' : ''}</div>`;
+  const E = document.createElement('div'); E.className = 'verrou'; E.innerHTML = `<div><img src="icone-192.png" alt="" width="84" height="84"><h1>Veille SOC</h1><p id="vmsg">Ouverture de tes données…</p><form hidden><input type="password" id="vmdp" autocomplete="current-password" placeholder="Mot de passe" aria-label="Mot de passe"><button class="btn hot">Ouvrir</button></form><p>${boutonLangue}</p>${iOS && !installee ? '<div class="note"><b>Installe-la d’abord</b><br>Dans Safari : bouton Partager, puis « Sur l’écran d’accueil ». Ouvre ensuite l’icône et tape ton mot de passe là-bas.</div>' : ''}</div>`;
   document.body.append(E); const F = E.querySelector('form'), dire = t => { E.querySelector('#vmsg').textContent = t; };
   const annoncer = async () => { if (E.querySelector('#vsig')) return; const v = await fetch('version.json', { cache: 'no-store' }).then(r => r.json()).catch(() => null); if (v?.signal && !E.querySelector('#vsig')) F.insertAdjacentHTML('afterend', '<p id="vsig" class="muted">Avec un code d’invitation, ta première connexion est signalée à la personne qui t’a invité : ton prénom, le type d’appareil et l’heure.</p>'); };
   let mdp; for (;;) {
@@ -47,7 +49,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '123fe6015d'; let nouvelle = false;
+const VERSION = '13bc0c9068'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });

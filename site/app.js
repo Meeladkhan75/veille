@@ -1,4 +1,5 @@
 // Interface. Tout texte venu d'Internet passe par esc() avant affichage.
+import { tr } from './langue.js';
 import { $, esc, nb, jr, vide } from './base.js';
 import { pn, barres, cols, empile, jauge, anneau, chaleur, aire, risques, pastille, classement, frise, voyants, matrice, progres } from './graphes.js';
 import { entree, dechiffrer, confettis } from './effets.js';
@@ -257,7 +258,7 @@ const texteFiche = c => { const f = c.fiche; return [`${c.id} : ${c.titre || f.e
 /** Dessine la fiche dans une image PNG, sans service externe. */
 function imageFiche(c) {
   const L = 1080, M = 60, f = c.fiche, cv = document.createElement('canvas'), x = cv.getContext('2d'), F = '"Segoe UI",system-ui,sans-serif';
-  const lignes = (t, font, l) => { x.font = font; const r = []; let u = ''; for (const m of String(t).split(' ')) { if (u && x.measureText(u + ' ' + m).width > l) { r.push(u); u = m; } else u = u ? u + ' ' + m : m; } return [...r, u]; };
+  const lignes = (t, font, l) => { x.font = font; const r = []; let u = ''; for (const m of tr(String(t)).split(' ')) { if (u && x.measureText(u + ' ' + m).width > l) { r.push(u); u = m; } else u = u ? u + ' ' + m : m; } return [...r, u]; };
   const dessiner = vrai => { let y = 80; const bloc = (t, font, coul, h, dx = 0) => { for (const l of lignes(t, font, L - 2 * M - dx)) { if (vrai) { x.font = font; x.fillStyle = coul; x.fillText(l, M + dx, y); } y += h; } }, titre = t => { y += 22; bloc(t, `700 30px ${F}`, '#ffb547', 44); };
     bloc(c.titre || c.id, `700 42px ${F}`, '#ffffff', 52); bloc([c.id, `P${c.priorite}`, f.etiquette, c.cvss && `CVSS ${c.cvss}`, c.exploite && 'EXPLOITÉE'].filter(Boolean).join('  ·  '), `600 24px ${F}`, '#ff8a80', 36);
     titre('Quel impact ?'); f.impact.forEach(t => bloc(t, `25px ${F}`, '#d6dcf7', 36));
@@ -372,7 +373,7 @@ async function repondre(t) {
 }
 
 /* ---------- actions ---------- */
-const copier = async t => { try { await navigator.clipboard.writeText(t); toast('Copié'); } catch { toast('Copie refusée par le navigateur', '', '--alert'); } };
+const copier = async t => { t = tr(t); try { await navigator.clipboard.writeText(t); toast('Copié'); } catch { toast('Copie refusée par le navigateur', '', '--alert'); } };
 const ACT = {
   fermer: () => D.close(),
   retour: () => { const x = pile.pop(); return x && ouvrir(x[0], x[1], true); },
