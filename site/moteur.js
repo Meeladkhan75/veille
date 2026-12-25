@@ -1,7 +1,7 @@
 // Tourne à part de l'affichage : déchiffre les données et répond aux mêmes questions que le serveur du PC.
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
-import { deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, PLACES, selDe } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, PLACES, selDe, signalDe } from './coffre.mjs';
 
 const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
@@ -41,12 +41,31 @@ const lireAcces = async () => { proprio(); const c = await lire('acces'); if (!c
 const ecrireAcces = async l => ecrire('acces', await fermer(moi.cle, moi.sel, new TextEncoder().encode(JSON.stringify(l))));
 /** Envoi automatique : la clé GitHub, facultative, ne quitte cet appareil que vers api.github.com. Elle sert seulement à lancer la collecte en lui donnant la liste chiffrée. */
 const cleGithub = async () => { const c = await lire('github'); if (!c) return null; try { return new TextDecoder().decode(await ouvrirCoffre(moi.cle, c)); } catch { return null; } };
+/* Première connexion d'une personne invitée : signalée au script Google du propriétaire, avec un jeton tiré du code, jamais le code. */
+const RELAIS = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,}\/exec$/;
+const poster = async (u, d) => { if (!RELAIS.test(u)) throw new Error('Adresse refusée'); const r = await fetch(u, { method: 'POST', body: JSON.stringify(d), signal: AbortSignal.timeout(20e3) }); return (await r.json()).ok === true; };
+const APPAREIL = [['iPhone', /iPhone/], ['iPad', /iPad/], ['Android', /Android/], ['Windows', /Windows/], ['Mac', /Mac/], ['Linux', /Linux/]].find(x => x[1].test(navigator.userAgent))?.[0] ?? '';
+async function prevenir(mdp) {
+  if (!groupe()) return; if (mdp) await ecrire('aSignaler', await jeton(await deriverBrut(mdp, moi.sel)));
+  const j = await lire('aSignaler'); if (!j) return;
+  const r = await fetch(groupe() + '.relais.bin', { cache: 'no-store' }); if (r.status === 404) return oublier('aSignaler'); if (!r.ok) return;
+  const u = new TextDecoder().decode(await ouvrirPour(moi.cle, new Uint8Array(await r.arrayBuffer()))); let a = await lire('appareil'); if (!a) await ecrire('appareil', a = crypto.randomUUID());
+  if (await poster(u, { j, a, q: APPAREIL })) await oublier('aSignaler'); // sinon, nouvel essai à la prochaine ouverture
+}
+/** Donne au script les prénoms qu'il ne connaît pas encore. */
+const secretRelais = () => mdpPlace(moi.cle, 'signal', 0);
+async function nommer(l, u, essai) {
+  const garde = await lire('nommes'), dits = garde?.u === u ? garde.m : {}, id = x => `${x.t}/${x.i ?? x.k}`, neufs = l.filter(x => x.n && dits[id(x)] !== x.n); if (!neufs.length && !essai) return true;
+  const noms = {}; for (const x of neufs) noms[await jeton(x.i === undefined ? Uint8Array.from(atob(x.k), c => c.charCodeAt(0)) : await deriverBrut(await mdpPlace(moi.cle, x.t, x.i), moi.sel))] = x.n;
+  if (!await poster(u, { s: await secretRelais(), noms, essai })) return false;
+  await ecrire('nommes', { u, m: { ...dits, ...Object.fromEntries(neufs.map(x => [id(x), x.n])) } }); return true;
+}
 let tour = Promise.resolve();
-const synchro = (force, seul) => (tour = tour.catch(() => {}).then(() => synchroniser(force, seul)));
+const synchro = (force, seul) => (tour = tour.catch(() => {}).then(async () => ({ ...await synchroniser(force, seul), signal: !!signalDe(await lireAcces())?.u })));
 async function synchroniser(force, seul) {
   proprio(); const cle = await cleGithub(); let publiee = null;
   try { const r = await fetch('liste.bin', { cache: 'no-store', signal: AbortSignal.timeout(6e3) }); publiee = r.ok ? fusionner(await lireListe(moi.cle, new Uint8Array(await r.arrayBuffer()))) : r.status === 404 ? [] : null; } catch { /* hors ligne, ou liste d'un ancien mot de passe */ }
-  const l = fusionner([...await lireAcces(), ...publiee ?? []]); await ecrireAcces(l);
+  const l = fusionner([...await lireAcces(), ...publiee ?? []]); await ecrireAcces(l); const u = signalDe(l)?.u; if (u) nommer(l, u).catch(() => {});
   const ajour = publiee && JSON.stringify(l) === JSON.stringify(publiee); if (!cle || ajour && !seul) return { cle: !!cle, ajour: !!ajour };
   if (!force && Date.now() - (await lire('envoi') ?? 0) < 4 * 60e3) return { cle: true, ajour: false };
   const [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1];
@@ -68,14 +87,14 @@ async function repondre(u, meth, corps) {
   }
   throw new Error('Route inconnue');
 }
-const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github']) await oublier(k); };
+const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github', 'aSignaler', 'nommes']) await oublier(k); };
 const ACTIONS = {
-  charger: async d => { try { return await charger(d.mdp); } catch (e) { if (e?.code === 'mdp' && !d.mdp && (await lire('cle'))?.f !== 'donnees') await vider(); throw e; } }, api: d => repondre(d.u, d.meth, d.corps),
+  charger: async d => { try { const r = await charger(d.mdp); prevenir(d.mdp).catch(() => {}); return r; } catch (e) { if (e?.code === 'mdp' && !d.mdp && (await lire('cle'))?.f !== 'donnees') await vider(); throw e; } }, api: d => repondre(d.u, d.meth, d.corps),
   // Accès partagé retiré : l'application se ferme et efface ses données, même si elle était déjà ouverte.
   maj: async () => {
     const v = await enLigne().catch(() => null); if (!v || v.date === version?.date) return { change: false, version: etat() };
     try { await charger(); } catch (e) { if (e?.code === 'mdp' && groupe()) { await vider(); return { ferme: true }; } throw e; }
-    return { change: true, version: etat() };
+    prevenir().catch(() => {}); return { change: true, version: etat() };
   },
   oublier: () => vider(),
   acces: async () => (await lireAcces()).filter(x => x.n).map(({ n, t, d }) => ({ n, t, d })),
@@ -107,6 +126,15 @@ const ACTIONS = {
     proprio(); const c = String(d.cle ?? '').trim(); if (!c) { await oublier('github'); return; }
     if (!/^(github_pat_|ghp_)\w{20,}$/.test(c)) throw new Error('Une clé GitHub commence par « github_pat_ ». Copie-la en entier.');
     await ecrire('github', await fermer(moi.cle, moi.sel, new TextEncoder().encode(c))); const r = await synchro(true, true); if (r.erreur) { await oublier('github'); throw new Error(r.erreur); }
+  },
+  script: async () => { proprio(); const r = await fetch('relais.txt'); if (!r.ok) throw new Error('Script introuvable. Réessaie en ligne.'); return (await r.text()).replace('__SECRET__', await secretRelais()); },
+  signal: async d => {
+    const l = await lireAcces(), u = String(d.u ?? '').trim();
+    if (u) {
+      if (!RELAIS.test(u)) throw new Error('Ce lien ne va pas. Il commence par « https://script.google.com/ » et finit par « /exec ».');
+      if (!await nommer(l, u, true).catch(() => false)) throw new Error('Le script ne répond pas. Vérifie que l’accès est réglé sur « Tout le monde », et que tu as copié tout le script.');
+    }
+    await ecrireAcces(fusionner([...l, { t: 'signal', u, d: new Date().toISOString() }]));
   },
   exporter: async () => JSON.stringify((await lireAcces()).filter(x => x.k || x.x !== undefined).map(({ t, k, x }) => ({ t, k, x }))),
 };

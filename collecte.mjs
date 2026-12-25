@@ -1,7 +1,7 @@
 // Lancé par GitHub toutes les 30 min environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, signalDe } from './coffre.mjs';
 import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
@@ -60,21 +60,23 @@ const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils
 
 // 6. Accès partagés : un paquet pour l'équipe, un autre sans les outils de l'entreprise pour les amis. Les places sont toujours ouvertes, sauf celles que le secret ACCES ferme ({ t, x }).
 // Il contient aussi les tout premiers accès ({ t, k }). S'il est illisible, on n'ouvre rien : un accès retiré ne doit pas revenir.
-let acces = null; try { acces = JSON.parse(process.env.ACCES?.trim() || '[]').map(a => ({ t: a.t, x: a.x, k: a.k && new Uint8Array(Buffer.from(a.k, 'base64')) })); } catch { console.log('Secret ACCES illisible : copie-le de nouveau depuis l’application.'); }
+let relais = ''; let acces = null; try { acces = JSON.parse(process.env.ACCES?.trim() || '[]').map(a => ({ t: a.t, x: a.x, k: a.k && new Uint8Array(Buffer.from(a.k, 'base64')) })); } catch { console.log('Secret ACCES illisible : copie-le de nouveau depuis l’application.'); }
 // La liste envoyée par l'application arrive chiffrée avec la clé du propriétaire. Elle s'ajoute à acces.bin, gardé dans le dépôt : un retrait est définitif, même si une vieille liste revient.
 if (acces) {
   let connue = [], recue = []; try { if (existsSync('acces.bin')) connue = fusionner(await lireListe(cle, new Uint8Array(readFileSync('acces.bin')))); } catch { console.log('Liste des accès illisible : le mot de passe du propriétaire a changé.'); }
   if (process.env.LISTE?.trim()) try { recue = await lireListe(cle, deTexte(process.env.LISTE)); console.log('Liste des accès reçue.'); } catch { console.log('Liste reçue illisible : ignorée.'); }
   const l = fusionner([...connue, ...recue]); if (JSON.stringify(l) !== JSON.stringify(connue)) writeFileSync('acces.bin', await fermerListe(cle, sel, l));
+  relais = signalDe(l)?.u ?? '';
   rmSync('site/liste.bin', { force: true }); if (existsSync('acces.bin')) writeFileSync('site/liste.bin', readFileSync('acces.bin'));
   const b = o => Buffer.from(o).toString('base64'), retires = new Set(l.filter(x => x.m).map(x => `${x.t}/${x.m}`)); acces = [...acces.filter(a => !a.k || !retires.has(`${a.t}/${b(a.k)}`)), ...l.filter(x => x.x !== undefined)];
 }
 for (const [t, contenu] of [['equipe', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
-  rmSync(`site/${t}.bin`, { force: true }); if (!acces) continue; const l = acces.filter(a => a.t === t), ferme = new Set(l.map(a => a.x));
+  rmSync(`site/${t}.bin`, { force: true }); rmSync(`site/${t}.relais.bin`, { force: true }); if (!acces) continue; const l = acces.filter(a => a.t === t), ferme = new Set(l.map(a => a.x));
   const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), cles = [...l.filter(a => a.k?.length === 32).map(a => a.k).slice(0, 100), ...await Promise.all(places.map(async i => deriverBrut(await mdpPlace(cle, t, i), sel)))];
   writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));
+  if (relais) writeFileSync(`site/${t}.relais.bin`, await fermerPour(cles, sel, new TextEncoder().encode(relais))); // l'adresse où signaler une première connexion, lisible des seuls invités
 }
-writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique }));
+writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique, ...(relais && { signal: true }) }));
 m.db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE; VACUUM'); m.db.close(); writeFileSync(ETAT, await fermer(cle, sel, readFileSync(BASE)));
 for (const f of [BASE, MINI, AMIS]) rmSync(f, { force: true });
 console.log(`Données : ${(paquet.length / 1e6).toFixed(1)} Mo.`);
