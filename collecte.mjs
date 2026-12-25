@@ -1,14 +1,15 @@
 // Lancé par GitHub toutes les 30 min environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { deriver, fermer, ouvrirCoffre, selDe } from './coffre.mjs';
+import { deriver, fermer, fermerPour, ouvrirCoffre } from './coffre.mjs';
+import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
 const secret = globalThis.VEILLE = JSON.parse(process.env.VEILLE || readFileSync('secret.json', 'utf8'));
-const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { SOURCES } = await import('./lib/sources.mjs'), { decrire } = await import('./lib/systemes.mjs');
-const JOUR = 864e5, ilya = j => new Date(Date.now() - j * JOUR).toISOString(), ETAT = 'etat/etat.bin', BASE = 'etat/base.db', MINI = 'etat/mini.db';
+const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { SOURCES } = await import('./lib/sources.mjs'), { FLUX_OUTILS } = await import('./lib/outils.mjs'), { decrire } = await import('./lib/systemes.mjs');
+const JOUR = 864e5, ilya = j => new Date(Date.now() - j * JOUR).toISOString(), ETAT = 'etat/etat.bin', BASE = 'etat/base.db', MINI = 'etat/mini.db', AMIS = 'etat/amis.db';
 const sel = new Uint8Array(Buffer.from(secret.sel, 'base64')), cle = await deriver(secret.mdp, sel);
-mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); for (const f of [BASE, BASE + '-wal', BASE + '-shm', MINI]) rmSync(f, { force: true });
+mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); for (const f of [BASE, BASE + '-wal', BASE + '-shm', MINI, AMIS]) rmSync(f, { force: true });
 
 // 1. État du passage précédent.
 if (existsSync(ETAT)) { try { writeFileSync(BASE, await ouvrirCoffre(cle, new Uint8Array(readFileSync(ETAT)))); } catch { console.log('État précédent illisible : on repart de zéro.'); rmSync(BASE, { force: true }); } }
@@ -37,7 +38,9 @@ for (const x of neufs('fins', fins, x => `${x.id}/${x.fin}/${x.cran}`).slice(0, 
 if (process.env.ESSAI === 'true') messages.unshift({ titre: 'Veille SOC', corps: 'Les notifications marchent.', url: './#accueil' });
 
 // 4. Envoi. En cas d'échec, on réessaiera au prochain passage.
-let abonnes = []; try { abonnes = [].concat(JSON.parse(process.env.ABONNEMENT || '[]')); } catch { console.log('Secret ABONNEMENT illisible : copie-le de nouveau depuis le téléphone.'); }
+// Plusieurs téléphones : un code par ligne.
+const lireAbonnes = t => { try { return [].concat(JSON.parse(t)); } catch { return t.split('\n').filter(x => x.trim()).flatMap(x => JSON.parse(x)); } };
+let abonnes = []; try { abonnes = lireAbonnes(process.env.ABONNEMENT || '[]'); } catch { console.log('Secret ABONNEMENT illisible : copie-le de nouveau depuis le téléphone.'); }
 const [proprio, depot] = (process.env.GITHUB_REPOSITORY || 'exemple/veille').split('/'); let rate = false;
 for (const a of abonnes) for (const x of messages) { const code = await envoyer(a, x, secret.vapid, `https://${proprio}.github.io/${depot}/`).catch(() => 0); if (code === 404 || code === 410) { console.log('Un abonnement a expiré : réactive les notifications sur le téléphone.'); break; } if (code < 200 || code > 299) { rate = true; console.log(`Notification refusée (code ${code}).`); } }
 console.log(`${messages.length} notification(s) à envoyer, ${abonnes.length} téléphone(s).`);
@@ -45,16 +48,22 @@ m.regler('vus', rate && avant ? avant : vus);
 
 // 5. Version légère pour le téléphone.
 m.exec(`DELETE FROM cve WHERE priorite=4 AND date_ref<?`, ilya(120)); m.exec('DELETE FROM bulletin WHERE date<?', ilya(200)); m.exec('DELETE FROM victime WHERE date<?', ilya(95));
-m.db.exec(`VACUUM INTO '${MINI}'`); const x = ouvrir(MINI), L = `(produits LIKE '%windows%' OR produits LIKE '%exchange server%')`;
-x.db.exec(`PRAGMA journal_mode=DELETE; DELETE FROM reglage;
+const L = `(produits LIKE '%windows%' OR produits LIKE '%exchange server%')`;
+const alleger = x => x.db.exec(`PRAGMA journal_mode=DELETE; DELETE FROM reglage;
 DELETE FROM cve WHERE exploite=0 AND date_ref<'${ilya(31)}' AND NOT (date_ref>='${ilya(91)}' AND (priorite<=2 OR ${L}));
 UPDATE cve SET refs='[]', description=substr(description,1,170) WHERE priorite=4; UPDATE cve SET ms=NULL, produits=substr(produits,1,160) WHERE priorite=4 AND NOT ${L};
 UPDATE cve SET description=substr(description,1,900) WHERE priorite<4; UPDATE cve SET produits=substr(produits,1,1500) WHERE priorite<4 AND NOT ${L};
 DELETE FROM bulletin WHERE date<'${ilya(31)}' AND genre<>'outil'; UPDATE bulletin SET resume=substr(resume,1,450) WHERE genre<>'outil' OR resume NOT LIKE '%windows%' AND resume NOT LIKE '%exchange%'; UPDATE victime SET description=substr(description,1,220);
 DELETE FROM bulletin_cve WHERE bulletin NOT IN (SELECT id FROM bulletin);`);
-x.regler('veille', { parc: secret.parc, outils: secret.outils, flux: secret.flux }); x.regler('parc', secret.parc); x.db.exec('VACUUM'); x.db.close();
-const paquet = await fermer(cle, sel, readFileSync(MINI)); writeFileSync('site/donnees.bin', paquet);
+const preparer = (fichier, avant, veille) => { m.db.exec(`VACUUM INTO '${fichier}'`); const x = ouvrir(fichier); avant(x); alleger(x); x.regler('veille', veille); x.regler('parc', veille.parc); x.db.exec('VACUUM'); x.db.close(); return readFileSync(fichier); };
+const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils, flux: secret.flux }), paquet = await fermer(cle, sel, mini); writeFileSync('site/donnees.bin', paquet);
+
+// 6. Accès partagés : un paquet pour l'équipe, un autre sans les outils de l'entreprise pour les amis. Retirer quelqu'un du secret ACCES lui ferme les données suivantes.
+let acces = []; try { acces = JSON.parse(process.env.ACCES || '[]').map(a => ({ t: a.t, k: new Uint8Array(Buffer.from(a.k, 'base64')) })).filter(a => a.k.length === 32); } catch { console.log('Secret ACCES illisible : copie-le de nouveau depuis l’application.'); }
+for (const [t, contenu] of [['equipe', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
+  const cles = acces.filter(a => a.t === t).map(a => a.k).slice(0, 200); rmSync(`site/${t}.bin`, { force: true }); if (cles.length) writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));
+}
 writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique }));
 m.db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE; VACUUM'); m.db.close(); writeFileSync(ETAT, await fermer(cle, sel, readFileSync(BASE)));
-for (const f of [BASE, MINI]) rmSync(f, { force: true });
+for (const f of [BASE, MINI, AMIS]) rmSync(f, { force: true });
 console.log(`Données : ${(paquet.length / 1e6).toFixed(1)} Mo.`);

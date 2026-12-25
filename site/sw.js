@@ -1,5 +1,5 @@
 // Garde l'application disponible hors ligne et reçoit les notifications, même fermée.
-const V = 'veille', VERSION = 'd182c8992a'; // la version change à chaque mise en ligne : l'iPhone voit alors qu'il y a du nouveau
+const V = 'veille', VERSION = '8b226eac44'; // la version change à chaque mise en ligne : l'iPhone voit alors qu'il y a du nouveau
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   await clients.claim(); const l = await clients.matchAll({ type: 'window' });
@@ -7,7 +7,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
   else for (const c of l) c.postMessage({ version: VERSION });
 })()));
 self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || /donnees\.bin|version\.json/.test(u.pathname)) return;
+  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || /\.bin$|version\.json/.test(u.pathname)) return;
   e.respondWith((async () => { const c = await caches.open(V); try { const r = await fetch(e.request, { cache: 'no-cache' }); if (r.ok) c.put(e.request, r.clone()); return r; } catch { return await c.match(e.request, { ignoreSearch: true }) ?? Response.error(); } })());
 });
 self.addEventListener('push', e => { let d = {}; try { d = e.data.json(); } catch { /* message vide */ } e.waitUntil(self.registration.showNotification(d.titre || 'Veille SOC', { body: d.corps || 'Du nouveau à lire.', icon: 'icone-192.png', data: { url: d.url || './' } })); });
