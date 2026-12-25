@@ -34,6 +34,14 @@ export async function ouvrirPour(cle, f) {
   throw new Error('Accès refusé');
 }
 
+/* Prénoms : un bloc de 188 octets par accès, fermé avec la clé de cette personne seulement. Chacun lit le sien, jamais celui des autres. Un accès sans prénom reçoit un bloc au hasard, impossible à distinguer. */
+export async function fermerNoms(l) {
+  const hasard = n => crypto.getRandomValues(new Uint8Array(n)), blocs = [];
+  for (const { cle, nom } of l) { if (!nom) { blocs.push(hasard(188)); continue; } const iv = hasard(12), t = new Uint8Array(160); T.encodeInto([...nom].slice(0, 40).join(''), t); blocs.push(joindre(iv, new Uint8Array(await C.encrypt({ name: 'AES-GCM', iv }, await C.importKey('raw', cle, 'AES-GCM', false, ['encrypt']), t)))); }
+  while (blocs.length % 8) blocs.push(hasard(188)); return joindre(...blocs);
+}
+export async function lireNom(cle, f) { for (let i = 0; i < f.length; i += 188) try { return new TextDecoder().decode(await C.decrypt({ name: 'AES-GCM', iv: f.slice(i, i + 12) }, cle, f.slice(i + 12, i + 188))).replace(/\0+$/, ''); } catch { /* bloc d'une autre personne */ } return ''; }
+
 /* Places partagées : leurs mots de passe se calculent à partir de la clé du propriétaire. La collecte les ouvre d'avance, l'application les attribue, et rien n'est à recopier entre les deux. */
 export const PLACES = 40;
 export async function mdpPlace(cle, type, i) {

@@ -1,7 +1,7 @@
 // Tourne à part de l'affichage : déchiffre les données et répond aux mêmes questions que le serveur du PC.
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
-import { deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, parcDe, PLACES, selDe, signalDe } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, parcDe, PLACES, selDe, signalDe } from './coffre.mjs';
 
 const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
@@ -11,7 +11,13 @@ const memes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const refus = (m, code) => Object.assign(new Error(m), { code });
 let sql, m, R, version, moi = null, memo = new Map();
 /** Le début du mot de passe dit quel paquet ouvrir. Sans préfixe : le propriétaire. */
-const fichierDe = mdp => /^\s*(amis|equipe)-/.exec(mdp)?.[1] ?? 'donnees', groupe = () => (moi?.f === 'donnees' ? '' : moi?.f), etat = () => ({ ...version, groupe: groupe() });
+const fichierDe = mdp => /^\s*(amis|equipe)-/.exec(mdp)?.[1] ?? 'donnees', groupe = () => (moi?.f === 'donnees' ? '' : moi?.f), etat = () => ({ ...version, groupe: groupe(), nom });
+let nom = '';
+/** Le prénom de la personne invitée, fermé avec sa propre clé. Hors ligne, on garde le dernier connu. */
+async function lirePrenom(neuf) {
+  if (!groupe()) { nom = ''; return; } if (neuf) await oublier('nom'); const g = await lire('nom'); nom = g?.n ?? ''; if (!version?.date || g?.d === version.date) return;
+  try { const r = await fetch(groupe() + '.noms.bin?' + encodeURIComponent(version.date), { cache: 'no-store', signal: AbortSignal.timeout(5e3) }); if (!r.ok) return; nom = await lireNom(moi.cle, new Uint8Array(await r.arrayBuffer())); await ecrire('nom', { n: nom, d: version.date }); } catch { /* hors ligne */ }
+}
 
 const enLigne = async () => { const r = await fetch('version.json', { cache: 'no-store' }); if (!r.ok) throw new Error('Site injoignable'); return r.json(); };
 async function charger(mdp) {
@@ -23,7 +29,7 @@ async function charger(mdp) {
   if (mdp) cle = await deriver(mdp, sel); else if (garde && memes(garde.sel, sel)) cle = garde.cle;
   if (!cle) throw refus('Mot de passe demandé', 'mdp');
   let octets; try { octets = await (f === 'donnees' ? ouvrirCoffre : ouvrirPour)(cle, paquet); } catch { throw refus(f === 'donnees' ? 'Mot de passe incorrect.' : 'Mot de passe incorrect, ou accès retiré.', 'mdp'); }
-  moi = { cle, sel, f }; await ecrire('cle', moi); await ecrire('paquet', paquet); await ecrire('paquetDe', f); if (v) await ecrire('version', v); version = await lire('version');
+  moi = { cle, sel, f }; await ecrire('cle', moi); await ecrire('paquet', paquet); await ecrire('paquetDe', f); if (v) await ecrire('version', v); version = await lire('version'); await lirePrenom(!!mdp);
   sql ??= await init({ print() {}, printErr() {} });
   m?.db.close(); preparer(sql, octets);
   if (!globalThis.VEILLE) { const { DatabaseSync } = await import('./shim.js'), d = new DatabaseSync(); globalThis.VEILLE = JSON.parse(d.prepare(`SELECT valeur FROM reglage WHERE cle='veille'`).get().valeur); d.close(); preparer(sql, octets); }
@@ -90,7 +96,7 @@ async function repondre(u, meth, corps) {
   }
   throw new Error('Route inconnue');
 }
-const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github', 'aSignaler', 'nommes']) await oublier(k); };
+const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github', 'aSignaler', 'nommes', 'nom']) await oublier(k); };
 const ACTIONS = {
   charger: async d => { try { const r = await charger(d.mdp); prevenir(d.mdp).catch(() => {}); return r; } catch (e) { if (e?.code === 'mdp' && !d.mdp && (await lire('cle'))?.f !== 'donnees') await vider(); throw e; } }, api: d => repondre(d.u, d.meth, d.corps),
   // Accès partagé retiré : l'application se ferme et efface ses données, même si elle était déjà ouverte.
