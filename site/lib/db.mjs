@@ -40,12 +40,14 @@ export function ouvrir(fichier) {
   `);
   db.exec(`CREATE TABLE IF NOT EXISTS correctif(cve TEXT PRIMARY KEY, donnees TEXT, date TEXT);
   CREATE TABLE IF NOT EXISTS entrainement(cas TEXT PRIMARY KEY, score INTEGER, total INTEGER, date TEXT, essais INTEGER);`);
+  db.exec('CREATE TABLE IF NOT EXISTS lu(id TEXT PRIMARY KEY, date TEXT, quand TEXT)');
+  if (!db.prepare('PRAGMA table_info(cve)').all().some(c => c.name === 'evt')) db.exec('ALTER TABLE cve ADD COLUMN evt TEXT');
   const cols = db.prepare('PRAGMA table_info(incident)').all().map(c => c.name);
   for (const c of ['impact', 'correction', 'retenir']) if (!cols.includes(c)) db.exec(`ALTER TABLE incident ADD COLUMN ${c} TEXT`);
   return new Magasin(db);
 }
 
-const CHAMPS = ['id','titre','description','publie','modifie','cvss','cvss_rang','cvss_src','vecteur','cwe','produits','cna','refs','kev_date','kev_echeance','kev_action','kev_ransom','ms','ms_exploite','signal','epss','epss_pct','exploite','parc','priorite','date_ref','vu'];
+const CHAMPS = ['id','titre','description','publie','modifie','cvss','cvss_rang','cvss_src','vecteur','cwe','produits','cna','refs','kev_date','kev_echeance','kev_action','kev_ransom','ms','ms_exploite','signal','epss','epss_pct','exploite','parc','priorite','date_ref','vu','evt'];
 
 /** P1 à P4 : règle volontairement simple, affichée telle quelle dans l'interface. */
 export function priorite({ exploite, parc, cvss, epss }) {
@@ -88,10 +90,12 @@ class Magasin {
     });
   }
 
-  #ecrire(c) {
+  #ecrire(c, avant) {
     c.parc = trouverParc(this.regles, c.produits || (c.description || '').slice(0, 250));
     c.exploite = c.kev_date || c.ms_exploite || c.signal ? 1 : 0;
     c.priorite = priorite(c);
+    // La faille devient plus grave après sa découverte : elle redevient « non lue ».
+    if (avant && (c.exploite && !avant.exploite || c.priorite <= 2 && c.priorite < avant.priorite)) c.evt = c.kev_date && !avant.kev_date && Date.now() - Date.parse(c.kev_date) > 3 * 864e5 ? c.kev_date : new Date().toISOString();
     c.date_ref = [c.publie, c.kev_date].filter(Boolean).sort().at(-1) ?? c.modifie ?? c.vu;
     this.q(`INSERT OR REPLACE INTO cve(${CHAMPS}) VALUES(${CHAMPS.map(() => '?')})`).run(...CHAMPS.map(k => c[k] ?? null));
     return c;
@@ -107,7 +111,7 @@ class Magasin {
       if (['cvss', 'cvss_rang', 'cvss_src', 'vecteur'].includes(k) && (n.cvss == null || (n.cvss_rang ?? 0) < (avant?.cvss_rang ?? 0))) continue;
       c[k] = v;
     }
-    const apres = this.#ecrire(c);
+    const apres = this.#ecrire(c, avant);
     return { nouveau: !avant, avant, apres };
   }
   supprimerCve(id) { this.exec('DELETE FROM cve WHERE id=?', id); }
