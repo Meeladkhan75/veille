@@ -1,7 +1,7 @@
 // Tourne à part de l'affichage : déchiffre les données et répond aux mêmes questions que le serveur du PC.
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
-import { deriver, deriverBrut, fermer, mdpPlace, ouvrirCoffre, ouvrirPour, PLACES, selDe } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, PLACES, selDe } from './coffre.mjs';
 
 const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
@@ -39,6 +39,24 @@ const garder = () => ecrire('locales', Object.fromEntries(LOCALES.map(t => [t, m
 const proprio = () => { if (!moi || moi.f !== 'donnees') throw new Error('Réservé au propriétaire'); };
 const lireAcces = async () => { proprio(); const c = await lire('acces'); if (!c) return []; try { return JSON.parse(new TextDecoder().decode(await ouvrirCoffre(moi.cle, c))); } catch { return []; } };
 const ecrireAcces = async l => ecrire('acces', await fermer(moi.cle, moi.sel, new TextEncoder().encode(JSON.stringify(l))));
+/** Envoi automatique : la clé GitHub, facultative, ne quitte cet appareil que vers api.github.com. Elle sert seulement à lancer la collecte en lui donnant la liste chiffrée. */
+const cleGithub = async () => { const c = await lire('github'); if (!c) return null; try { return new TextDecoder().decode(await ouvrirCoffre(moi.cle, c)); } catch { return null; } };
+let tour = Promise.resolve();
+const synchro = (force, seul) => (tour = tour.catch(() => {}).then(() => synchroniser(force, seul)));
+async function synchroniser(force, seul) {
+  proprio(); const cle = await cleGithub(); let publiee = null;
+  try { const r = await fetch('liste.bin', { cache: 'no-store', signal: AbortSignal.timeout(6e3) }); publiee = r.ok ? fusionner(await lireListe(moi.cle, new Uint8Array(await r.arrayBuffer()))) : r.status === 404 ? [] : null; } catch { /* hors ligne, ou liste d'un ancien mot de passe */ }
+  const l = fusionner([...await lireAcces(), ...publiee ?? []]); await ecrireAcces(l);
+  const ajour = publiee && JSON.stringify(l) === JSON.stringify(publiee); if (!cle || ajour && !seul) return { cle: !!cle, ajour: !!ajour };
+  if (!force && Date.now() - (await lire('envoi') ?? 0) < 4 * 60e3) return { cle: true, ajour: false };
+  const [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1];
+  try {
+    const r = await fetch(`https://api.github.com/repos/${compte}/${depot}/actions/workflows/veille.yml/dispatches`, { method: 'POST', headers: { authorization: 'Bearer ' + cle, accept: 'application/vnd.github+json' }, body: JSON.stringify({ ref: 'main', inputs: { acces: enTexte(await fermerListe(moi.cle, moi.sel, l)) } }), signal: AbortSignal.timeout(15e3) });
+    if (r.status === 401) return { cle: true, ajour: false, erreur: 'GitHub refuse cette clé : elle est expirée, supprimée ou mal copiée.' };
+    if (!r.ok) return { cle: true, ajour: false, erreur: r.status === 403 || r.status === 404 ? 'Cette clé n’a pas le droit de lancer la collecte. Il lui faut « Actions : lecture et écriture » sur le dépôt.' : `GitHub a répondu ${r.status}. Nouvel essai à la prochaine ouverture.` };
+    await ecrire('envoi', Date.now()); return { cle: true, ajour: false };
+  } catch { return { cle: true, ajour: false, erreur: 'GitHub est injoignable. Nouvel essai à la prochaine ouverture.' }; }
+}
 async function repondre(u, meth, corps) {
   if (meth === 'GET' && memo.has(u)) return memo.get(u);
   const url = new URL('/api/' + u, 'http://local');
@@ -53,7 +71,7 @@ async function repondre(u, meth, corps) {
 const ACTIONS = {
   charger: d => charger(d.mdp), api: d => repondre(d.u, d.meth, d.corps),
   maj: async () => { const v = await enLigne().catch(() => null); if (!v || v.date === version?.date) return { change: false, version: etat() }; await charger(); return { change: true, version: etat() }; },
-  oublier: async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version']) await oublier(k); },
+  oublier: async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github']) await oublier(k); },
   acces: async () => (await lireAcces()).filter(x => x.n).map(({ n, t, d }) => ({ n, t, d })),
   // Liste : { n, t, i } une place attribuée, { t, x } une place fermée pour toujours, { n, t, k } un tout premier accès.
   ajouter: async d => {
@@ -74,13 +92,15 @@ const ACTIONS = {
   },
   retirer: async d => { await ecrireAcces((await lireAcces()).flatMap(x => (x.n !== d.nom ? [x] : [x.i === undefined ? { t: x.t, m: x.k } : { t: x.t, x: x.i }]))); },
   // D'un appareil à l'autre : la liste voyage chiffrée avec la clé du propriétaire. Un accès retiré d'un côté le reste des deux.
-  envoyer: async () => { proprio(); const o = await fermer(moi.cle, moi.sel, new TextEncoder().encode(JSON.stringify(await lireAcces()))); return 'VEILLE:' + btoa(Array.from(o, x => String.fromCharCode(x)).join('')); },
+  envoyer: async () => { proprio(); return enTexte(await fermerListe(moi.cle, moi.sel, await lireAcces())); },
   recevoir: async d => {
-    proprio(); let recu; try { recu = JSON.parse(new TextDecoder().decode(await ouvrirCoffre(moi.cle, Uint8Array.from(atob(String(d.code).trim().replace(/^VEILLE:/, '').replace(/\s/g, '')), c => c.charCodeAt(0))))); if (!Array.isArray(recu)) throw 0; } catch { throw new Error('Code illisible. Copie-le en entier depuis ton autre appareil.'); }
-    const tout = [...await lireAcces(), ...recu], id = x => `${x.t}/${x.i ?? x.k}`, mort = new Map(tout.filter(x => !x.n).map(x => [`${x.t}/${x.x ?? x.m}`, x])), vif = new Map();
-    for (const x of tout) { if (!x.n || mort.has(id(x))) continue; const y = vif.get(id(x)); if (!y) vif.set(id(x), { ...x }); else if (!y.n.split(' et ').includes(x.n) && y.n !== x.n) y.n += ` et ${x.n}`; }
-    const noms = new Set(); for (const x of vif.values()) { const b = x.n; for (let i = 2; noms.has(x.n.toLowerCase()); i++) x.n = `${b} (${i})`; noms.add(x.n.toLowerCase()); }
-    await ecrireAcces([...vif.values(), ...mort.values()]); return vif.size;
+    proprio(); let recu; try { recu = await lireListe(moi.cle, deTexte(d.code)); } catch { throw new Error('Code illisible. Copie-le en entier depuis ton autre appareil.'); }
+    const l = fusionner([...await lireAcces(), ...recu]); await ecrireAcces(l); return l.filter(x => x.n).length;
+  },
+  synchro: d => synchro(d.force), cleGithub: async d => {
+    proprio(); const c = String(d.cle ?? '').trim(); if (!c) { await oublier('github'); return; }
+    if (!/^(github_pat_|ghp_)\w{20,}$/.test(c)) throw new Error('Une clé GitHub commence par « github_pat_ ». Copie-la en entier.');
+    await ecrire('github', await fermer(moi.cle, moi.sel, new TextEncoder().encode(c))); const r = await synchro(true, true); if (r.erreur) { await oublier('github'); throw new Error(r.erreur); }
   },
   exporter: async () => JSON.stringify((await lireAcces()).filter(x => x.k || x.x !== undefined).map(({ t, k, x }) => ({ t, k, x }))),
 };
