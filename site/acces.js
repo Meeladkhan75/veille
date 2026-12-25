@@ -45,7 +45,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '0014b75a0f'; let nouvelle = false;
+const VERSION = '7c2c284904'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -55,8 +55,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
 const sw = navigator.serviceWorker?.register('sw.js', { updateViaCache: 'none' }).then(() => navigator.serviceWorker.ready).catch(() => null);
 navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.aller === 'string' && e.data.aller.startsWith('#')) location.hash = e.data.aller; });
 const octets = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-/** Partage : visible du propriétaire seulement. Le mot de passe créé s'affiche une seule fois. */
-let cree = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mon parc', equipe: 'Collègue, voit mon parc' };
+/** Partage : visible du propriétaire seulement. Le code d'une personne se revoit à la demande, et se masque en quittant la page. */
+addEventListener('hashchange', () => { montre = null; });
+let cree = null, montre = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mon parc', equipe: 'Collègue, voit mon parc' };
 const partage = async () => {
   const y = await demander('synchro').catch(() => ({})), l = await demander('acces'), [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1]; finir(y);
   const libre = 'width:auto;flex:1 1 180px', options = `<details style="margin-top:14px"><summary class="muted">Options</summary>
@@ -70,7 +71,7 @@ const partage = async () => {
   return `<div class="pn mb"><h2>Partager l’application</h2>
   <div class="tools" style="margin-top:12px"><input type="text" id="pa-nom" placeholder="Prénom" aria-label="Prénom" maxlength="40" autocomplete="off" style="${libre}"><select id="pa-type" aria-label="Type d’accès" style="width:auto">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="btn hot" data-m="ajouter">Inviter</button></div>
   ${cree ? `<div class="note" style="--c:var(--mint)"><b>Code de ${esc(cree.nom)}</b>, à lui envoyer maintenant :<br><span class="mono" style="overflow-wrap:anywhere;user-select:all">${esc(cree.mdp)}</span><br><button class="btn" data-m="copier-mdp" style="margin-top:8px">Copier le code</button></div>` : ''}
-  ${l.map(x => `<div class="ft" style="padding:8px 0"><b>${esc(x.n)}</b><span class="muted">${TYPES[x.t]}</span><button class="btn" data-m="retirer:${esc(x.n)}">Retirer</button></div>`).join('') || '<div class="muted" style="margin-top:12px">Personne dans la liste.</div>'}
+  ${l.map(x => `<div class="ft" style="padding:8px 0"><b>${esc(x.n)}</b><span class="muted">${TYPES[x.t].split(',')[0]}</span>${x.code ? `<button class="btn" data-m="code:${esc(x.n)}">${montre?.nom === x.n ? 'Masquer' : 'Voir le code'}</button>` : '<span class="muted">Ancien accès, code non retrouvable</span>'}<button class="btn" data-m="retirer:${esc(x.n)}">Retirer</button></div>${montre?.nom === x.n ? `<div class="note" style="--c:var(--mint)"><span class="mono" style="overflow-wrap:anywhere;user-select:all">${esc(montre.mdp)}</span><br><button class="btn" data-m="copier-code" style="margin-top:8px">Copier le code</button></div>` : ''}`).join('') || '<div class="muted" style="margin-top:12px">Personne dans la liste.</div>'}
   ${retires.map(x => `<div class="note" style="--c:var(${x.fait ? '--mint' : '--amber'})">${x.fait ? `<b>✓ ${esc(x.n)} n’a plus accès</b>, depuis ${new Date(x.fait).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ')}.` : y.cle && !y.erreur ? `<b>⏳ Retrait de ${esc(x.n)} en cours.</b> Son accès se coupe dans 2 minutes environ.` : `<b>${esc(x.n)} a encore accès.</b> Le retrait n’est pas encore parti sur GitHub.`}</div>`).join('')}
   ${etat}${prevenu}${options}</div>`;
 };
@@ -91,7 +92,9 @@ export async function action(k, dire) {
   if (k === 'recevoir') { const code = $('#pa-code').value; if (!code.trim()) return dire('Colle d’abord le code de ton autre appareil.', '--alert'); const n = await demander('recevoir', { code }); $('#pa-code').value = ''; dire(`Liste à jour : ${n} accès`, '--mint'); return true; }
   if (k === 'ajouter') { const nom = $('#pa-nom').value.trim(); cree = { nom, mdp: await demander('ajouter', { nom, type: $('#pa-type').value }) }; $('#pa-nom').value = ''; noter(retires.filter(x => x.n !== nom)); await auto(); return true; }
   if (k === 'copier-mdp') { await navigator.clipboard.writeText(cree.mdp); return dire('Code copié', '--mint'); }
-  if (k.startsWith('retirer:')) { const nom = k.slice(8); if (!confirm(`Retirer l’accès de ${nom} ?`)) return; await demander('retirer', { nom }); noter([...retires.filter(x => x.n !== nom), { n: nom, d: Date.now() }]); dire(`Retrait de ${nom} demandé`, '--mint'); if (cree?.nom === nom) cree = null; retrait(true); await auto(); return true; }
+  if (k.startsWith('code:')) { const nom = k.slice(5); montre = montre?.nom === nom ? null : { nom, mdp: await demander('code', { nom }) }; if (cree?.nom === nom) cree = null; return true; }
+  if (k === 'copier-code') { await navigator.clipboard.writeText(montre.mdp); return dire('Code copié', '--mint'); }
+  if (k.startsWith('retirer:')) { const nom = k.slice(8); if (!confirm(`Retirer l’accès de ${nom} ?`)) return; await demander('retirer', { nom }); noter([...retires.filter(x => x.n !== nom), { n: nom, d: Date.now() }]); dire(`Retrait de ${nom} demandé`, '--mint'); if (cree?.nom === nom) cree = null; if (montre?.nom === nom) montre = null; retrait(true); await auto(); return true; }
   if (k === 'script') { await copierTexte(demander('script')); return dire('Script copié. Colle-le dans Google Script', '--mint'); }
   if (k === 'signal') { const u = $('#pa-relais').value; if (!u.trim()) return dire('Colle d’abord le lien de l’application Web.', '--alert'); await demander('signal', { u }); $('#pa-relais').value = ''; await auto(); dire('C’est activé. Un e-mail d’essai arrive', '--mint'); return true; }
   if (k === 'sans-signal') { await demander('signal', { u: '' }); await auto(); dire('Tu ne seras plus prévenu', '--mint'); return true; }
