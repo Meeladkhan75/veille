@@ -1,7 +1,7 @@
 // Lancé par GitHub toutes les 30 min environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, signalDe } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, signalDe } from './coffre.mjs';
 import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
@@ -10,6 +10,11 @@ const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('
 const JOUR = 864e5, ilya = j => new Date(Date.now() - j * JOUR).toISOString(), ETAT = 'etat/etat.bin', BASE = 'etat/base.db', MINI = 'etat/mini.db', AMIS = 'etat/amis.db';
 const sel = new Uint8Array(Buffer.from(secret.sel, 'base64')), cle = await deriver(secret.mdp, sel);
 mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); for (const f of [BASE, BASE + '-wal', BASE + '-shm', MINI, AMIS]) rmSync(f, { force: true });
+
+// 0. Liste envoyée par l'application : accès, et produits suivis s'ils ont été changés dans « Mon parc ».
+let connue = [], recue = []; try { if (existsSync('acces.bin')) connue = fusionner(await lireListe(cle, new Uint8Array(readFileSync('acces.bin')))); } catch { console.log('Liste des accès illisible : le mot de passe du propriétaire a changé.'); }
+if (process.env.LISTE?.trim()) try { recue = await lireListe(cle, deTexte(process.env.LISTE)); console.log('Liste des accès reçue.'); } catch { console.log('Liste reçue illisible : ignorée.'); }
+const l = fusionner([...connue, ...recue]); if (parcDe(l)) secret.parc = parcDe(l).l;
 
 // 1. État du passage précédent.
 if (existsSync(ETAT)) { try { writeFileSync(BASE, await ouvrirCoffre(cle, new Uint8Array(readFileSync(ETAT)))); } catch { console.log('État précédent illisible : on repart de zéro.'); rmSync(BASE, { force: true }); } }
@@ -63,9 +68,7 @@ const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils
 let relais = ''; let acces = null; try { acces = JSON.parse(process.env.ACCES?.trim() || '[]').map(a => ({ t: a.t, x: a.x, k: a.k && new Uint8Array(Buffer.from(a.k, 'base64')) })); } catch { console.log('Secret ACCES illisible : copie-le de nouveau depuis l’application.'); }
 // La liste envoyée par l'application arrive chiffrée avec la clé du propriétaire. Elle s'ajoute à acces.bin, gardé dans le dépôt : un retrait est définitif, même si une vieille liste revient.
 if (acces) {
-  let connue = [], recue = []; try { if (existsSync('acces.bin')) connue = fusionner(await lireListe(cle, new Uint8Array(readFileSync('acces.bin')))); } catch { console.log('Liste des accès illisible : le mot de passe du propriétaire a changé.'); }
-  if (process.env.LISTE?.trim()) try { recue = await lireListe(cle, deTexte(process.env.LISTE)); console.log('Liste des accès reçue.'); } catch { console.log('Liste reçue illisible : ignorée.'); }
-  const l = fusionner([...connue, ...recue]); if (JSON.stringify(l) !== JSON.stringify(connue)) writeFileSync('acces.bin', await fermerListe(cle, sel, l));
+  if (JSON.stringify(l) !== JSON.stringify(connue)) writeFileSync('acces.bin', await fermerListe(cle, sel, l));
   relais = signalDe(l)?.u ?? '';
   rmSync('site/liste.bin', { force: true }); if (existsSync('acces.bin')) writeFileSync('site/liste.bin', readFileSync('acces.bin'));
   const b = o => Buffer.from(o).toString('base64'), retires = new Set(l.filter(x => x.m).map(x => `${x.t}/${x.m}`)); acces = [...acces.filter(a => !a.k || !retires.has(`${a.t}/${b(a.k)}`)), ...l.filter(x => x.x !== undefined)];
