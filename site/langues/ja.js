@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1576;
+export const taille = 1579;
 export default {
   0: "監視と対応",
   1: "通知をオンにする",
@@ -100,6 +100,7 @@ export default {
   604: "重要ポイント",
   614: "何を探す？",
   621: "あなたの資産",
+  658: "CERT 情報",
   726: "コピーしました",
   747: "全世界",
   759: "新たに悪用された脆弱性、7 日",
@@ -152,4 +153,6 @@ export default {
   1514: "{1}、ほか {2} 件",
   1516: "{1}、ほか {2} 件",
   1574: "いいえ",
+  1576: "（全世界）",
+  1577: "国不明",
 };

@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1576;
+export const taille = 1579;
 export default {
   0: "الرصد والاستجابة",
   1: "تفعيل الإشعارات",
@@ -100,6 +100,7 @@ export default {
   604: "النقاط الأساسية",
   614: "عمّ نبحث؟",
   621: "أصولك",
+  658: "نشرة CERT",
   726: "تم النسخ",
   747: "العالم كله",
   759: "ثغرات مستغَلّة جديدة، 7 أيام",
@@ -152,4 +153,6 @@ export default {
   1514: "{1} و{2} أخرى",
   1516: "{1} و{2} أخرى",
   1574: "لا",
+  1576: "في العالم",
+  1577: "بلد غير معروف",
 };

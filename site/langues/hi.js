@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1576;
+export const taille = 1579;
 export default {
   0: "निगरानी और प्रतिक्रिया",
   1: "सूचनाएँ चालू करें",
@@ -100,6 +100,7 @@ export default {
   604: "मुख्य बातें",
   614: "क्या खोजें?",
   621: "आपके एसेट",
+  658: "CERT सूचना",
   726: "कॉपी हो गया",
   747: "पूरी दुनिया",
   759: "नई शोषित कमज़ोरियाँ, 7 दिन",
@@ -152,4 +153,6 @@ export default {
   1514: "{1} और {2} अन्य",
   1516: "{1} और {2} अन्य",
   1574: "नहीं",
+  1576: "दुनिया भर में",
+  1577: "अज्ञात देश",
 };
