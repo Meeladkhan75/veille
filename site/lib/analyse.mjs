@@ -97,7 +97,7 @@ export function deCvrf(doc) {
   // Azure Linux / Mariner : des milliers de paquets open source, déjà couverts par CVE.org, sans rapport avec Azure.
   const horsSujet = n => /azure linux|mariner|^(azl|cbl)\d/i.test(n);
   const produitsDe = v => [...new Set((v.ProductStatuses ?? []).flatMap(s => s.ProductID ?? []).map(i => noms.get(i)).filter(n => n && !horsSujet(n)))];
-  return (doc.Vulnerability ?? []).filter(v => /^CVE-/.test(v.CVE ?? '') && produitsDe(v).length).map(v => {
+  return (doc.Vulnerability ?? []).filter(v => /^(CVE|ADV)-?\d/.test(v.CVE ?? '') && produitsDe(v).length).map(v => {
     const menace = t => (v.Threats ?? []).filter(x => x.Type === t).map(x => x.Description?.Value).filter(Boolean);
     const kb = new Map();
     for (const r of v.Remediations ?? []) {
@@ -109,8 +109,11 @@ export function deCvrf(doc) {
     }
     const grav = menace(3), ordre = ['Critical', 'Important', 'Moderate', 'Low'];
     const score = Math.max(0, ...(v.CVSSScoreSets ?? []).map(s => +s.BaseScore || 0));
+    // Un avis « ADV » peut annoncer une faille sans correctif : son numéro CVE est alors dans le titre.
+    const avis = /^ADV/.test(v.CVE) ? v.CVE : null, notes = (v.Notes ?? []).map(x => x.Value ?? '').join(' ');
+    const sans = !(v.Remediations ?? []).some(r => r.Type === 2) && /not a permanent (security update|fix)|(is )?developing a (security )?(update|fix)|before microsoft releases|(update|fix) is not (yet )?available/i.test(notes);
     return {
-      id: v.CVE, titre: v.Title?.Value, exploite: menace(1).some(x => /Exploited:Yes/i.test(x)), divulgue: menace(1).some(x => /Publicly Disclosed:Yes/i.test(x)),
+      id: avis ? cvesDe(v.Title?.Value)[0] ?? avis : v.CVE, avis, sans, titre: avis ? v.Title?.Value?.replace(/\s*\(CVE-[\d-]+\)\s*$/, '') : v.Title?.Value, exploite: menace(1).some(x => /Exploited:Yes/i.test(x)), divulgue: menace(1).some(x => /Publicly Disclosed:Yes/i.test(x)),
       gravite: ordre.find(o => grav.includes(o)) ?? null, cvss: score || null, vecteur: v.CVSSScoreSets?.[0]?.Vector,
       produits: produitsDe(v).slice(0, 40).map(x => `microsoft ${x}`).join('; '),
       kbs: [...kb.values()], revision: (v.RevisionHistory ?? []).map(r => r.Date).filter(Boolean).sort().at(-1),
@@ -124,7 +127,21 @@ export function annonceExploitation(t) {
     /(exploited in the wild|under active exploitation|actively exploit(ed|ing)|active exploitation|activement exploitée?s?|exploitation active)/i.test(p) &&
     !/\b(not|no|unaware|neither|without|if|could|may|aucune?|pas|si)\b/i.test(p));
 }
-export const estAttaque = t => /ransomware|breach|hack(ed|ers? (steal|stole|breach|leak))|cyber-?attack|cyberattaque|data (leak|theft)|stolen|extort|fuite|pirat|intrusion|rançon|vol de données|leaked|données .*(revendiqu|expos)/i.test(t);
+/** Phrase d'un article qui dit qu'aucun correctif n'existe. « Serveurs unpatched » ne suffit pas : le correctif existe peut-être. */
+export const annonceSansCorrectif = t => /unpatched (?:[\w-]+ ){0,3}(?:flaws?|bugs?|vulnerabilit|zero-days?)|sans correctif|aucun correctif/i.test(t) && !/reprimand|year-old/i.test(t);
+export const estAttaque = t => annonceSansCorrectif(t) || /zero-days?\b|exploited|(attackers?|hackers?|cybercriminals) (exploit|steal|abus|plant|deploy|target|hijack|compromis)|exploitation|under attack|botnet|card-skimming|\bstole\b|compromised|(offline|shut down) .*(attack|artex)|attack .*(offline|shut down)|campaign targets|targeted by|opérations inhabituelles|vol(ées?|és) |dans la nature|revendique|victime d.une/i.test(t) || /ransomware|breach|hack(ed|ers? (steal|stole|breach|leak))|cyber-?attack|cyberattaque|data (leak|theft)|stolen|extort|fuite|pirat|intrusion|rançon|vol de données|leaked|données .*(revendiqu|expos)/i.test(t);
+/** Presse générale : un même événement donne des dizaines d'articles. On garde le premier, avec la liste des médias qui en parlent. */
+const BANAL = new Set('cyberattaque cyberattaques cybersécurité suspicion une un les des le la après avant fuite piratage pirates pourquoi comment voici france français française décembre janvier noël paris europe état données soupçons ce ces que qui son ses sur dans pour par plus vol alerte victime selon nouvelle attaque informatique site service services ministère ville mairie personnelles clients milliers millions touché touchée visé visée visant informations informatiques système systèmes accès compromises compromis nouveau france24 sécurité cyber chez contre depuis possible présumée'.split(' '));
+export function regrouper(liste) {
+  const mots = t => (t.normalize('NFC').match(/[\p{L}\d][\p{L}\d-]{2,}/gu) ?? []), G = [];
+  for (const x of liste.map(x => { const i = x.titre.lastIndexOf(' - '); return i > 20 ? { ...x, titre: x.titre.slice(0, i), media: x.titre.slice(i + 3).trim() } : { ...x, media: '' }; }).sort((a, b) => Date.parse(a.date) - Date.parse(b.date))) {
+    const l = mots(x.titre), noms = l.filter(m => /^\p{Lu}/u.test(m) && !BANAL.has(m.toLowerCase())).map(m => m.toLowerCase()), sens = new Set(l.map(m => m.toLowerCase()).filter(m => m.length > 4 && !BANAL.has(m)));
+    const g = G.find(g => noms.some(n => g.noms.has(n)) || [...sens].filter(m => g.sens.has(m)).length >= 2);
+    if (!g) { G.push({ x, noms: new Set(noms), sens, medias: new Set([x.media].filter(Boolean)) }); continue; }
+    if (x.media) g.medias.add(x.media);
+  }
+  return G.map(({ x, medias }) => { const m = [...medias]; return { ...x, resume: m.length > 1 ? `${m.length} médias en parlent : ${m.slice(0, 8).join(', ')}${m.length > 8 ? '…' : ''}` : `Source : ${m[0] ?? 'presse'}` }; });
+}
 export const cleVictime = (n, g) => [n, g].map(s => String(s).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')).join('|');
 
 export function lireCsv(t) {

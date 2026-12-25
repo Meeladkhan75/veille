@@ -38,7 +38,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = 'bffbb98bdb'; let nouvelle = false;
+const VERSION = '45dd5ead8a'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });

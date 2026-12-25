@@ -2,9 +2,11 @@
 import { deCveOrg, lireCsv, dateIso } from './analyse.mjs';
 import { fiche, correctifsCveOrg, libelleImpact } from './fiche.mjs';
 import { OUTILS } from './outils.mjs';
+import { annonceSansCorrectif } from './analyse.mjs';
 import { trouverParc } from './parc.mjs';
 import { decrire, motif, remplacant, expliquer, FAMILLE, ORDRE, versionMs, versionsCitees } from './systemes.mjs';
 import { SOURCES } from './sources.mjs';
+import { PAYS_CERT } from './pays.mjs';
 import { CAS, MEMO, METHODE } from './formation.mjs';
 import { extraireIoc, requetesChasse, enrichir, PLAYBOOKS } from './soc.mjs';
 
@@ -21,16 +23,21 @@ const SERVICES = ['nvd', 'virustotal', 'abuseipdb', 'abusech'];
 
 export function creerApi(m, { col, cle, emettre, requete }) {
   // Tout ce que lisent les filtres tient dans cet index : les compteurs n'ouvrent pas les longues fiches.
+  m.exec(`CREATE INDEX IF NOT EXISTS cve_sans ON cve(id) WHERE instr(ms,'"sans":true')>0`);
   m.exec('CREATE INDEX IF NOT EXISTS cve_filtres ON cve(date_ref,priorite,exploite,parc,cvss,vu,evt,kev_date,kev_ransom,epss,publie,id)');
   // Lu / non lu. Au premier lancement, tout ce qui a moins de 7 jours est « non lu ».
   m.exec(`INSERT OR IGNORE INTO lu VALUES('repere',?,NULL)`, depuis(7));
   m.exec(`DELETE FROM lu WHERE id LIKE 'cve:%' AND substr(id,5) NOT IN (SELECT id FROM cve)`); m.exec(`DELETE FROM lu WHERE id LIKE 'bul:%' AND substr(id,5) NOT IN (SELECT id FROM bulletin)`); m.exec(`DELETE FROM lu WHERE id LIKE 'vic:%' AND substr(id,5) NOT IN (SELECT id FROM victime)`);
   const EVT = `max(COALESCE(c.vu,''),COALESCE(c.evt,c.kev_date,''))`, nonLu = (g, id, d) => `${d}>COALESCE((SELECT date FROM lu WHERE lu.id='${g}:'||${id}),(SELECT date FROM lu WHERE lu.id='repere'))`;
-  const NL = { cve: nonLu('cve', 'c.id', EVT), bul: nonLu('bul', 'bulletin.id', 'bulletin.vu'), vic: nonLu('vic', 'victime.id', 'victime.vu') };
-  const COLS = `c.id,c.titre,c.description,c.publie,c.modifie,c.cvss,c.cwe,c.produits,c.kev_date,c.kev_echeance,c.kev_ransom,c.ms_exploite,c.signal,c.epss,c.exploite,c.parc,c.priorite,c.date_ref,c.vu,${EVT} evt,${NL.cve} nl,COALESCE(t.statut,'a_traiter') statut`;
+  const NL = { cve: nonLu('cve', 'c.id', EVT), bul: `(${nonLu('bul', 'bulletin.id', 'bulletin.vu')} AND (bulletin.id NOT LIKE 'cert-%' OR bulletin.parc IS NOT NULL))`, vic: nonLu('vic', 'victime.id', 'victime.vu') };
+  const SANS = `c.id IN (SELECT x.id FROM cve x WHERE instr(x.ms,'"sans":true')>0)`;
+  const COLS = `c.id,c.titre,c.description,c.publie,c.modifie,c.cvss,c.cwe,c.produits,c.kev_date,c.kev_echeance,c.kev_ransom,c.ms_exploite,c.signal,c.epss,c.exploite,c.parc,c.priorite,c.date_ref,c.vu,${EVT} evt,${NL.cve} nl,(${SANS}) sans,COALESCE(t.statut,'a_traiter') statut`;
   const DE = 'FROM cve c LEFT JOIN triage t ON t.cve=c.id';
   const OUVERT = `COALESCE(t.statut,'a_traiter') IN ('a_traiter','en_cours')`;
-  const allege = c => ({ ...c, impact: libelleImpact(c), description: (c.description ?? '').slice(0, 260), produits: (c.produits ?? '').slice(0, 200) });
+  /** Pays dont le CERT a alerté sur cette faille. Le KEV est tenu par la CISA, donc par les États-Unis. */
+  const alertants = (id, kev) => [...new Set([...m.tous(`SELECT DISTINCT b.pays FROM bulletin_cve x JOIN bulletin b ON b.id=x.bulletin WHERE x.cve=? AND b.genre='cert' AND b.pays IS NOT NULL`, id).map(x => x.pays.slice(1, 3)), ...(kev ? ['US'] : [])])].sort();
+  const unPays = p => (/^[A-Z]{2}$/.test(p.get('pays') ?? '') ? p.get('pays') : null);
+  const allege = c => ({ ...c, pays: alertants(c.id, c.kev_date), impact: libelleImpact(c), description: (c.description ?? '').slice(0, 260), produits: (c.produits ?? '').slice(0, 200) });
 
   // Lignes et colonnes de la carte des risques : exploitation × gravité. Une CVE tombe dans une seule case.
   const RISQUE = { x: 'c.exploite=1', h: 'c.exploite=0 AND c.epss>=0.5', m: 'c.exploite=0 AND c.epss>=0.01 AND c.epss<0.5', b: 'c.exploite=0 AND COALESCE(c.epss,0)<0.01' };
@@ -58,6 +65,8 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     if (p.get('critique') === '1') w.push('c.cvss>=9');
     if (p.get('nouveau') === '1') { w.push(`${EVT}>=?`); a.push(depuis(1)); }
     if (p.get('nonlu') === '1') w.push(NL.cve);
+    if (p.get('sans') === '1') w.push(SANS);
+    if (unPays(p)) { w.push(`(c.id IN (SELECT x.cve FROM bulletin_cve x JOIN bulletin b ON b.id=x.bulletin WHERE b.genre='cert' AND b.pays=?)${unPays(p) === 'US' ? ' OR c.kev_date IS NOT NULL' : ''})`); a.push(`|${unPays(p)}|`); }
     if (p.get('rancon') === '1') w.push('c.kev_ransom=1');
     if (/^[1-4]$/.test(p.get('niv') ?? '')) { w.push('c.priorite=?'); a.push(+p.get('niv')); }
     if (p.get('prio')) { w.push('c.priorite<=?'); a.push(+p.get('prio') || 4); }
@@ -65,7 +74,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     return [w.join(' AND '), a];
   }
   function listeCve(p) {
-    const [ou, a] = filtreCve(p), n = p.get('impact') ? {} : compter('cve', p);
+    const [ou, a] = filtreCve(p), n = p.get('impact') ? {} : { ...compter('cve', p), parPays: parPays('cve', p) };
     const tri = { priorite: 'c.priorite, c.date_ref DESC', date: 'c.date_ref DESC', cvss: 'c.cvss DESC, c.date_ref DESC', epss: 'c.epss DESC, c.date_ref DESC' }[p.get('tri')] ?? 'c.priorite, c.date_ref DESC';
     const page = Math.max(0, +(p.get('page') || 0) | 0);
     if (p.get('impact')) { const l = m.tous(`SELECT ${COLS} ${DE} WHERE ${ou} ORDER BY ${tri} LIMIT 5000`, ...a).filter(c => libelleImpact(c) === p.get('impact')); return { total: l.length, page, taille: 60, lignes: l.slice(page * 60, page * 60 + 60).map(allege) }; }
@@ -156,7 +165,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
       return { jours: jours.map(j => ({ j, n: c.get(j) ?? 0 })), gravites: m.tous('SELECT gravite k, count(*) n FROM alerte GROUP BY 1'), origines: m.tous(`SELECT COALESCE(NULLIF(origine,''),'Non précisée') nom, count(*) n FROM alerte GROUP BY 1 ORDER BY 2 DESC LIMIT 8`) }; },
     incidents: () => ({ statuts: m.tous('SELECT statut k, count(*) n FROM incident GROUP BY 1'), gravites: m.tous(`SELECT gravite k, count(*) n FROM incident GROUP BY 1`), tactiques: m.tous(`SELECT j.value k, count(*) n FROM incident i, json_each(COALESCE(i.tactiques,'[]')) j GROUP BY 1`) }),
   };
-  const typeAttaque = t => /ransom|rançon|extor/i.test(t) ? 'Ransomware et extorsion' : /breach|leak|fuite|donn[ée]es|data theft|stolen|steal|stole|expos/i.test(t) ? 'Fuite ou vol de données' : 'Piratage et intrusion';
+  const typeAttaque = t => /ransom|rançon|extor/i.test(t) ? 'Ransomware et extorsion' : /breach|leak|fuite|donn[ée]es|data theft|stolen|steal|stole|expos/i.test(t) ? 'Fuite ou vol de données' : /zero-?day|unpatched|exploit|flaw|vulnerab|\bbugs?\b|faille|correctif/i.test(t) ? 'Faille attaquée ou sans correctif' : 'Piratage et intrusion';
 
   // ---------- Équipements : tout ce que la base sait sur un produit du parc ----------
   const concerne = nom => { const f = OUTILS[nom] ?? []; return [`(('|'||COALESCE(parc,'')||'|') LIKE ? ESCAPE '\\'${f.length ? ` OR editeur IN (${f.map(() => '?')})` : ''})`, [`%|${nom.replace(/[\\%_]/g, '\\$&')}|%`, ...f]]; };
@@ -180,10 +189,11 @@ export function creerApi(m, { col, cle, emettre, requete }) {
         y.cves.add(c.id); if (c.exploite) y.ex.add(c.id); y.dates[j] = (y.dates[j] ?? 0) + 1;
       }
     }
+    const attente = new Map(); for (const c of m.tous(`SELECT c.id,c.produits,c.exploite FROM cve c WHERE ${SANS} AND c.date_ref>=?`, depuis(90))) for (const p of c.produits.split('; ')) { const x = versionMs(p.replace(/^microsoft /, '')); if (x) (attente.get(x.nom) ?? attente.set(x.nom, new Set()).get(x.nom)).add(c.id); }
     const cmp = (a, b) => { const p = a.split('.').map(Number), q = b.split('.').map(Number); for (let i = 0; i < 4; i++) if ((p[i] ?? 0) !== (q[i] ?? 0)) return (p[i] ?? 0) - (q[i] ?? 0); return 0; }, sys = systemes();
     return [...v.values()].map(({ groupe, nom, brut, kbs }) => {
       const k = [...kbs.values()].sort((a, b) => cmp(b.build, a.build))[0], t = sys.filter(x => motif(x)?.test(brut)).sort((a, b) => (b.fin ?? '9').localeCompare(a.fin ?? '9')), e = t.find(x => !/LTS/.test(x.nom)) ?? t[0], ltsc = e && !['supporte', 'proche'].includes(e.statut) && t.some(x => /LTS/.test(x.nom) && ['supporte', 'proche'].includes(x.statut));
-      return { groupe, nom, kb: k.kb, url: k.url, build: k.build.replace(/^10\.0\./, ''), date: Object.entries(k.dates).sort((a, b) => b[1] - a[1])[0][0], cves: k.cves.size, exploitees: k.ex.size, statut: e?.statut ?? null, seul: e && /LTS/.test(e.nom) || ltsc ? 'LTSC' : null, sys: e?.id ?? null, parc: trouverParc(m.regles, 'Microsoft ' + brut.replace(/^Microsoft /, '')) };
+      return { groupe, nom, sans: [...attente.get(nom) ?? []], kb: k.kb, url: k.url, build: k.build.replace(/^10\.0\./, ''), date: Object.entries(k.dates).sort((a, b) => b[1] - a[1])[0][0], cves: k.cves.size, exploitees: k.ex.size, statut: e?.statut ?? null, seul: e && /LTS/.test(e.nom) || ltsc ? 'LTSC' : null, sys: e?.id ?? null, parc: trouverParc(m.regles, 'Microsoft ' + brut.replace(/^Microsoft /, '')) };
     }).sort((a, b) => b.nom.localeCompare(a.nom, 'fr', { numeric: true }));
   }
 
@@ -246,7 +256,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
       m.fusionner({ ...x, vu: x.publie }); c = lire();
     }
     c = { ...c, ms: JSON.parse(c.ms || 'null') };
-    return { ...c, refs: JSON.parse(c.refs || '[]'), fiche: fiche(c, await correctifs(id)),
+    return { ...c, pays: alertants(id, c.kev_date), refs: JSON.parse(c.refs || '[]'), fiche: fiche(c, await correctifs(id)),
       bulletins: m.tous('SELECT b.genre,b.editeur,b.titre,b.url,b.date,b.resume FROM bulletin_cve x JOIN bulletin b ON b.id=x.bulletin WHERE x.cve=? ORDER BY b.date DESC LIMIT 25', id),
       incidents: m.tous(`SELECT i.id,i.titre,i.statut FROM incident i, json_each(i.cves) j WHERE j.value=?`, id) };
   }
@@ -258,6 +268,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     if (p.get('parc') === '1') w.push('parc IS NOT NULL');
     if (p.get('attaque') === '1') w.push('attaque=1');
     if (p.get('nonlu') === '1') w.push(NL.bul);
+    if (unPays(p)) { w.push('instr(pays,?)>0'); a.push(`|${unPays(p)}|`); }
     if (p.get('nouveau') === '1') { w.push('vu>=?'); a.push(depuis(1)); }
     if (p.get('grave') === '1') w.push(`lower(gravite) IN ('exploitée','critique','critical','alerte')`);
     if (p.get('exploite') === '1') w.push(`(lower(COALESCE(gravite,''))='exploitée' OR id IN (SELECT x.bulletin FROM bulletin_cve x JOIN cve ON cve.id=x.cve WHERE cve.exploite=1))`);
@@ -271,9 +282,9 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     return [w.join(' AND '), a];
   }
   function bulletins(p) {
-    const [ou, a] = filtreBul(p), page = Math.max(0, +(p.get('page') || 0) | 0), n = p.get('type') ? {} : compter('bul', p);
-    if (p.get('type')) { const l = m.tous(`SELECT *,${NL.bul} nl FROM bulletin WHERE ${ou} AND attaque=1 AND date>=? ORDER BY date DESC`, ...a, depuis(13).slice(0, 10)).filter(b => typeAttaque(b.titre) === p.get('type')); return { total: l.length, page, taille: 60, lignes: l.slice(page * 60, page * 60 + 60).map(b => ({ ...b, cves: JSON.parse(b.cves), versions: b.genre === 'outil' ? versionsCitees(`${b.titre} ${b.resume}`) : [] })) }; }
-    return { n, total: m.un(`SELECT count(*) n FROM bulletin WHERE ${ou}`, ...a).n, page, taille: 60, lignes: m.tous(`SELECT *,${NL.bul} nl FROM bulletin WHERE ${ou} ORDER BY date DESC LIMIT 60 OFFSET ?`, ...a, page * 60).map(b => ({ ...b, cves: JSON.parse(b.cves), versions: b.genre === 'outil' ? versionsCitees(`${b.titre} ${b.resume}`) : [] })) };
+    const [ou, a] = filtreBul(p), page = Math.max(0, +(p.get('page') || 0) | 0), n = p.get('type') ? {} : { ...compter('bul', p), parPays: parPays('bul', p) };
+    if (p.get('type')) { const l = m.tous(`SELECT *,${NL.bul} nl FROM bulletin WHERE ${ou} AND attaque=1 AND date>=? ORDER BY date DESC`, ...a, depuis(13).slice(0, 10)).filter(b => typeAttaque(b.titre) === p.get('type')); return { total: l.length, page, taille: 60, lignes: l.slice(page * 60, page * 60 + 60).map(b => ({ ...b, cves: JSON.parse(b.cves), versions: b.genre === 'outil' ? versionsCitees(`${b.titre} ${b.resume}`) : [], sans: ['actu', 'cert'].includes(b.genre) && annonceSansCorrectif(b.titre) || /^Sans correctif/.test(b.resume) })) }; }
+    return { n, total: m.un(`SELECT count(*) n FROM bulletin WHERE ${ou}`, ...a).n, page, taille: 60, lignes: m.tous(`SELECT *,${NL.bul} nl FROM bulletin WHERE ${ou} ORDER BY date DESC LIMIT 60 OFFSET ?`, ...a, page * 60).map(b => ({ ...b, cves: JSON.parse(b.cves), versions: b.genre === 'outil' ? versionsCitees(`${b.titre} ${b.resume}`) : [], sans: ['actu', 'cert'].includes(b.genre) && annonceSansCorrectif(b.titre) || /^Sans correctif/.test(b.resume) })) };
   }
 
   function filtreVic(p) {
@@ -289,7 +300,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
   }
   function victimes(p) {
     const [ou, a] = filtreVic(p), page = Math.max(0, +(p.get('page') || 0) | 0), n = j => m.un('SELECT count(*) n FROM victime WHERE date>=?', depuis(j)).n;
-    return { n: compter('vic', p), total: m.un(`SELECT count(*) n FROM victime WHERE ${ou}`, ...a).n, page, taille: 60, lignes: m.tous(`SELECT *,${NL.vic} nl FROM victime WHERE ${ou} ORDER BY date DESC LIMIT 60 OFFSET ?`, ...a, page * 60),
+    return { n: { ...compter('vic', p), parPays: parPays('vic', p) }, total: m.un(`SELECT count(*) n FROM victime WHERE ${ou}`, ...a).n, page, taille: 60, lignes: m.tous(`SELECT *,${NL.vic} nl FROM victime WHERE ${ou} ORDER BY date DESC LIMIT 60 OFFSET ?`, ...a, page * 60),
       stats: { debut: m.un('SELECT min(date) d FROM victime').d, j1: n(1), j7: n(7), j30: n(30), groupes30: m.un('SELECT count(DISTINCT lower(groupe)) n FROM victime WHERE date>=?', depuis(30)).n, pays30: m.un('SELECT count(DISTINCT pays) n FROM victime WHERE date>=?', depuis(30)).n,
         groupes: m.tous('SELECT max(groupe) nom, count(*) n FROM victime WHERE date>=? GROUP BY lower(groupe) ORDER BY n DESC LIMIT 10', depuis(7)), pays: m.tous('SELECT pays nom, count(*) n FROM victime WHERE date>=? AND pays IS NOT NULL GROUP BY pays ORDER BY n DESC LIMIT 10', depuis(30)) } };
   }
@@ -368,6 +379,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
   const nomCve = c => c.titre || (c.description ?? '').slice(0, 140);
   function brief() {
     const a = accueil(), L = [`Veille sécurité du ${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`, `Niveau de menace : ${a.niveau.niveau}/5`, ''];
+    const e = essentiel(); if (e.length) { L.push('L’essentiel du jour :'); for (const x of e) L.push(`• ${x.tag} : ${x.titre} (${x.detail})`); L.push(''); }
     L.push('À traiter en premier :');
     for (const c of a.priorites.slice(0, 10)) { L.push(`• P${c.priorite} ${c.id} : ${nomCve(c)}${c.cvss ? ` (CVSS ${c.cvss})` : ''}${c.exploite ? ', exploitée' : ''}${c.kev_echeance ? `, échéance CISA ${fj(c.kev_echeance)}` : ''}`); if (c.parc) L.push(`  Parc : ${c.parc.replaceAll('|', ', ')}`); L.push(`  https://nvd.nist.gov/vuln/detail/${c.id}`); }
     if (!a.priorites.length) L.push('• Rien en P1 ou P2 sur 30 jours');
@@ -389,15 +401,48 @@ export function creerApi(m, { col, cle, emettre, requete }) {
   }
 
   // ---------- Compteurs des filtres et suivi de lecture ----------
-  const LISTES = { cve: [filtreCve, DE, 'c.id', EVT, { nonlu: '1', nouveau: '1', exploite: '1', parc: '1', critique: '1', rancon: '1', statut: 'ouvert' }], bul: [filtreBul, 'FROM bulletin', 'id', 'vu', { nonlu: '1', nouveau: '1', exploite: '1', grave: '1', parc: '1', attaque: '1', corrige: '1' }], vic: [filtreVic, 'FROM victime', 'id', 'vu', { nonlu: '1', nouveau: '1', pays: 'FR' }] };
+  const LISTES = { cve: [filtreCve, DE, 'c.id', EVT, { nonlu: '1', nouveau: '1', exploite: '1', parc: '1', critique: '1', sans: '1', pays: 'FR', rancon: '1', statut: 'ouvert' }], bul: [filtreBul, 'FROM bulletin', 'id', 'vu', { nonlu: '1', nouveau: '1', exploite: '1', grave: '1', parc: '1', attaque: '1', corrige: '1', pays: 'FR' }], vic: [filtreVic, 'FROM victime', 'id', 'vu', { nonlu: '1', nouveau: '1', pays: 'FR' }] };
   const combien = (g, p) => { const [f, de] = LISTES[g], [ou, a] = f(p); return m.un(`SELECT count(*) n ${de} WHERE ${ou}`, ...a).n; };
   /** Pour chaque filtre : combien de résultats si on l'ajoute à ceux déjà choisis. */
   function compter(g, p) { return Object.fromEntries(Object.entries(LISTES[g][4]).map(([k, v]) => { const q = new URLSearchParams(p); q.set(k, v); return [k, combien(g, q)]; })); }
+  /** Liste du filtre « Pays », avec le nombre exact de résultats de chacun. */
+  function parPays(g, p) {
+    const q = new URLSearchParams(p), avec = k => { const r = new URLSearchParams(q); r.set('pays', k); return combien(g, r); }; q.delete('pays');
+    if (g === 'cve') return PAYS_CERT.map(k => ({ k, n: avec(k) })).filter(x => x.n).sort((a, b) => b.n - a.n);
+    const [, de] = LISTES[g], [ou, a] = LISTES[g][0](q), c = new Map(); for (const x of m.tous(`SELECT pays, count(*) n ${de} WHERE ${ou} AND pays IS NOT NULL GROUP BY pays`, ...a)) for (const k of x.pays.split('|').filter(Boolean)) c.set(k, (c.get(k) ?? 0) + x.n);
+    return [...c].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
+  }
   const GENRES = { bulletins: 'avis', actus: 'actu', outils: 'outil' }, listeDe = { cve: 'cve', bulletins: 'bul', actus: 'bul', outils: 'bul', darkweb: 'vic' };
   const parametres = (page, f) => { const p = new URLSearchParams(f); if (GENRES[page]) p.set('genre', GENRES[page]); return p; };
   /** Ce qui compte et n'a pas été ouvert. Le filtre renvoyé ouvre exactement cette liste. */
   const nonLus = () => Object.entries({ cve: 'nonlu=1&prio=2', bulletins: 'nonlu=1&parc=1', actus: 'nonlu=1&attaque=1', outils: 'nonlu=1', darkweb: 'nonlu=1&pays=FR' }).map(([page, f]) => ({ page, f, n: combien(listeDe[page], parametres(page, f)) }));
   function marquerLu(g, ou, a) { const [, de, id, evt] = LISTES[g], quand = maintenant(); return { quand, n: Number(m.exec(`INSERT OR REPLACE INTO lu SELECT '${g}:'||${id}, ${evt}, ? ${de} WHERE ${ou}`, quand, ...a).changes) }; }
+
+  // ---------- L'essentiel du jour : des faits assemblés par règles fixes, chacun ouvre sa liste ou sa fiche ----------
+  const PAS_UN_SUJET = new Set('microsoft google windows apple android cisa anthropic openai linux fbi japan china russia iran france singapore europe american us uk cve week december january friday monday tuesday wednesday thursday christmas github chrome intérieur ministère cyberattaque'.split(' '));
+  /** Sujets dont plusieurs médias différents parlent en même temps : noms propres nouveaux depuis 3 jours. */
+  function sujets(max) {
+    const l = m.tous(`SELECT id,editeur,titre,resume,date,attaque,vu FROM bulletin WHERE genre='actu' AND date>=? ORDER BY date DESC`, depuis(30)), t3 = depuis(3), S = new Map(), avant = new Map(), communs = new Set(l.flatMap(b => `${b.titre} ${b.resume}`.match(/(?<![\p{L}\d-])\p{Ll}[\p{L}\d-]{2,}/gu) ?? []));
+    for (const b of l) for (const w of new Set(b.titre.match(/(?<![\p{L}\d-])\p{Lu}[\p{L}\d]{2,}/gu) ?? [])) { const k = w.toLowerCase(); if (PAS_UN_SUJET.has(k) || communs.has(k)) continue; if (b.date < t3) avant.set(k, (avant.get(k) ?? 0) + 1); else if (b.attaque) { const e = S.get(k) ?? { nom: w, medias: new Set(), l: [] }; e.medias.add(b.editeur); e.l.push(b); S.set(k, e); } }
+    const pris = new Set(), r = []; for (const [k, e] of [...S].sort((a, b) => b[1].medias.size - a[1].medias.size)) { if (e.medias.size < 3 || (avant.get(k) ?? 0) > e.l.length || e.l.some(b => pris.has(b.id))) continue; for (const b of e.l) pris.add(b.id); r.push({ nom: e.nom, medias: e.medias.size, titre: e.l.at(-1).titre }); if (r.length === max) break; }
+    return r;
+  }
+  function essentiel() {
+    const L = [], j = maintenant().slice(0, 10), nom = c => c.parc?.replaceAll('|', ', ') || (c.produits ?? '').split(/[;,]/)[0].replace(/\b(\p{L}+) \1\b/giu, '$1').slice(0, 40) || c.id, un = l => [...new Set(l.map(nom))], cite = (l, n = 4) => { const u = un(l); return u.slice(0, n).join(', ') + (u.length > n ? ` et ${u.length - n} autre${u.length - n > 1 ? 's' : ''}` : ''); };
+    const lien = (l, liste) => (l.length === 1 ? { cve: l[0].id } : { aller: liste });
+    const ech = m.tous(`SELECT ${COLS} ${DE} WHERE c.parc IS NOT NULL AND c.kev_echeance>=? AND c.kev_echeance<=? AND ${OUVERT} ORDER BY c.kev_echeance`, j, new Date(Date.now() + 2 * JOUR).toISOString().slice(0, 10));
+    for (const c of ech.slice(0, 3)) L.push({ ton: 'alerte', tag: c.kev_echeance === j ? 'Échéance aujourd’hui' : `Échéance le ${fj(c.kev_echeance)}`, titre: `${nom(c)} : ${nomCve(c)}`, detail: 'Attaques confirmées par la CISA, dans ton parc', cve: c.id });
+    const kev = m.tous(`SELECT ${COLS} ${DE} WHERE c.kev_date>=? AND ${OUVERT} ORDER BY c.parc IS NULL, c.kev_date DESC`, depuis(3).slice(0, 10)).filter(c => !ech.includes(c) && !ech.some(e => e.id === c.id));
+    if (kev.length) L.push({ ton: 'alerte', tag: 'Exploité', titre: cite(kev), detail: `${kev.length} faille${kev.length > 1 ? 's' : ''} ajoutée${kev.length > 1 ? 's' : ''} au KEV en 3 jours${kev.some(c => c.parc) ? ', dont ton parc' : ', hors de ton parc'}`, ...lien(kev, 'cve?kev=3') });
+    for (const c of m.tous(`SELECT ${COLS} ${DE} WHERE ${SANS} AND c.date_ref>=? AND ${OUVERT} ORDER BY c.exploite DESC, c.date_ref DESC LIMIT 3`, depuis(30))) L.push({ ton: c.exploite ? 'alerte' : 'attention', tag: 'Sans correctif', titre: `${nom(c)} : ${nomCve(c)}`, detail: `${c.exploite ? 'Déjà exploitée' : 'Pas d’attaque connue'}. Mesures provisoires chez Microsoft`, cve: c.id });
+    for (const b of m.tous(`SELECT id,titre,date FROM bulletin WHERE id LIKE 'certfr-alerte:%' AND date>=? ORDER BY date DESC LIMIT 2`, depuis(5))) L.push({ ton: 'attention', tag: 'Alerte CERT-FR', titre: b.titre.replace(/ \(\d.*\)$/, ''), detail: `Publiée le ${fj(b.date)}`, bul: b.id });
+    const crit = m.tous(`SELECT ${COLS} ${DE} WHERE c.parc IS NOT NULL AND c.exploite=0 AND c.cvss>=9 AND ${EVT}>=? AND c.date_ref>=? AND ${OUVERT} ORDER BY c.cvss DESC`, depuis(1), depuis(30));
+    if (crit.length) L.push({ ton: 'attention', tag: 'Critique', titre: cite(crit), detail: `${crit.length} faille${crit.length > 1 ? 's' : ''} CVSS 9 ou plus sur ton parc, vue${crit.length > 1 ? 's' : ''} en 24 h`, ...lien(crit, 'cve?parc=1&critique=1&nouveau=1') });
+    const fr = m.tous(`SELECT id,titre,resume,date FROM bulletin WHERE id LIKE 'presse-fr:%' AND attaque=1 AND date>=?`, depuis(3)).map(b => ({ ...b, n: +(b.resume.match(/^(\d+) médias/)?.[1] ?? 1) })).sort((a, b) => b.n - a.n || b.date.localeCompare(a.date));
+    for (const b of fr.slice(0, 3)) L.push({ ton: 'info', tag: 'France', titre: b.titre, detail: b.n > 1 ? `${b.n} médias en parlent` : b.resume, bul: b.id });
+    for (const s of sujets(3)) L.push({ ton: 'info', tag: 'On en parle', titre: `${s.nom} : ${s.titre}`, detail: `${s.medias} sources différentes en 3 jours`, aller: 'actus?jours=7&q=' + encodeURIComponent(s.nom) });
+    return L;
+  }
 
   // ---------- Routes ----------
   const R = [
@@ -441,6 +486,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     ['GET', /^\/api\/formation$/, () => ({ cas: CAS, memo: MEMO, methode: METHODE, resultats: Object.fromEntries(m.tous('SELECT * FROM entrainement').map(r => [r.cas, r])) })],
     ['POST', /^\/api\/formation\/([a-z]+)$/, ({ x, b }) => { const c = CAS.find(y => y.id === x[1]); if (!c) throw new Erreur(404, 'Cas inconnu'); const total = c.questions.length + 1, s = Math.max(0, Math.min(total, b.score | 0));
       m.exec('INSERT INTO entrainement VALUES(?,?,?,?,1) ON CONFLICT(cas) DO UPDATE SET score=max(score,excluded.score), date=excluded.date, essais=essais+1', c.id, s, total, maintenant()); return {}; }],
+    ['GET', /^\/api\/essentiel$/, () => essentiel()],
     ['GET', /^\/api\/nonlus$/, () => nonLus()],
     ['POST', /^\/api\/lu$/, ({ b }) => { borne(b.genre, Object.keys(LISTES)); return marquerLu(b.genre, `${LISTES[b.genre][2]}=?`, [chaine(b.id)]); }],
     ['POST', /^\/api\/lu\/liste$/, ({ b }) => { borne(b.page, Object.keys(listeDe)); const g = listeDe[b.page], p = parametres(b.page, chaine(b.filtre)); p.set('nonlu', '1'); const [ou, a] = LISTES[g][0](p); return marquerLu(g, ou, a); }],

@@ -11,6 +11,15 @@ const flux = (id, nom, genre, url, chaque = 10 * MIN, o = {}) => ({ id, nom, gen
 const recent = x => !(new Date(x.date) < Date.now() - 60 * JOUR); // certains flux publient des années d'archives
 const secu = x => /vulnerab|security|CVE-/i.test(x.titre);
 
+const cyber = x => recent(x) && /cyber|pirat|faille|vulnérab|fuite|ransom|rançon|phishing|hameçon|malware|logiciels? malveillant|données (personnelles|volées|exposées)|anssi|nis ?2|\bdora\b|cve-|zero-day|hacke|intrusion/i.test(x.titre) && !/€|% de|cyberghost|black friday/i.test(x.titre); // médias généralistes
+
+/** Flux dont les CVE sont dans un fichier JSON à part : lu une fois par avis, 20 au plus par passage. */
+const avis = (id, nom, url, chaque, json, o = {}) => ({ id, nom, genre: 'cert', url, chaque, ...o, async collecter(k) {
+  const l = A.lireFlux(await (await k.brut(url)).text()), a = l.filter(x => (!o.filtre || o.filtre(x)) && !x.cves.length && !k.cvesConnues(x.url).length).slice(0, 20); let i = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => { while (i < a.length) { const x = a[i++], u = json(x.url); if (!u) continue; try { x.cves = A.cvesDe(await (await k.brut(u, { delai: 15e3 })).text()).slice(0, 400); } catch { /* on réessaiera au prochain passage */ } } }));
+  return k.bulletins(this, l);
+} });
+
 export const SOURCES = [
   // ---- Référentiels CVE ----
   { id: 'cveorg', nom: 'CVE.org (publications en direct)', genre: 'cve', chaque: 60, url: 'https://www.cve.org/',
@@ -61,9 +70,18 @@ export const SOURCES = [
     } },
   // ---- CERT ----
   flux('certfr-alerte', 'CERT-FR alertes', 'cert', 'https://cert.cyber.gouv.fr/alerte/feed/', 5 * MIN, { gravite: 'alerte' }),
-  flux('certfr-avis', 'CERT-FR avis', 'cert', 'https://cert.cyber.gouv.fr/avis/feed/', 5 * MIN),
+  avis('certfr-avis', 'CERT-FR avis', 'https://cert.cyber.gouv.fr/avis/feed/', 5 * MIN, u => u.replace(/\/?$/, '/json/')),
   flux('cisa', 'CISA avis', 'cert', 'https://www.cisa.gov/cybersecurity-advisories/all.xml', 15 * MIN),
   flux('certeu', 'CERT-EU', 'cert', 'https://cert.europa.eu/publications/security-advisories-rss', 15 * MIN),
+  flux('cert-ca', 'CERT Canada', 'cert', 'https://www.cyber.gc.ca/api/cccs/rss/v1/get?feed=alerts_advisories&lang=fr', 30 * MIN, { filtre: recent }),
+  avis('cert-de', 'CERT-Bund (Allemagne)', 'https://wid.cert-bund.de/content/public/securityAdvisory/rss', 30 * MIN, u => { const m = u.match(/WID-SEC-(\d{4})-(\d+)/); return m && `https://wid.cert-bund.de/.well-known/csaf/white/${m[1]}/wid-sec-w-${m[1]}-${m[2]}.json`; }, { filtre: x => recent(x) && /\[(hoch|kritisch)\]/i.test(x.titre) }),
+  flux('cert-nl', 'NCSC Pays-Bas', 'cert', 'https://advisories.ncsc.nl/rss/advisories', 30 * MIN, { filtre: recent }),
+  flux('cert-es', 'INCIBE (Espagne)', 'cert', 'https://www.incibe.es/incibe-cert/alerta-temprana/avisos/feed', 30 * MIN, { filtre: recent }),
+  flux('cert-it', 'ACN (Italie)', 'cert', 'https://www.acn.gov.it/portale/feedrss/-/journal/rss/20119/723192', 30 * MIN, { filtre: recent }),
+  flux('cert-pl', 'CERT Polska (Pologne)', 'cert', 'https://cert.pl/en/rss.xml', H, { filtre: recent }),
+  flux('cert-at', 'CERT.at (Autriche)', 'cert', 'https://www.cert.at/cert-at.de.warnings.rss_2.0.xml', H, { filtre: recent }),
+  flux('cert-jp', 'JPCERT (Japon)', 'cert', 'https://www.jpcert.or.jp/english/rss/jpcert-en.rdf', H, { filtre: recent }),
+  flux('cert-au', 'ACSC (Australie)', 'cert', 'https://www.cyber.gov.au/rss/alerts', H, { filtre: recent }),
   // ---- Éditeurs : flux officiels ----
   { id: 'msrc', nom: 'Microsoft (MSRC)', genre: 'bulletin', chaque: 10 * MIN, url: 'https://msrc.microsoft.com/update-guide',
     async collecter(k) {
@@ -72,14 +90,14 @@ export const SOURCES = [
       l.sort((a, b) => (a.InitialReleaseDate < b.InitialReleaseDate ? 1 : -1));
       const vus = JSON.parse(k.curseur(this.id) ?? '{}'); let n = 0;
       for (const d of l.slice(0, 3)) {
-        if (vus[d.ID] === d.CurrentReleaseDate) continue;
+        const etat = d.CurrentReleaseDate + '#2'; if (vus[d.ID] === etat) continue; // le « #2 » fait relire les mois déjà lus quand la lecture change
         const v = A.deCvrf(await (await k.brut(d.CvrfUrl, { headers: h, delai: 120e3 })).json());
         const premier = !vus[d.ID];
-        k.cves(v.map(x => ({ id: x.id, titre: x.titre, produits: x.produits, cvss: x.cvss, cvss_rang: x.cvss ? 2 : 0, cvss_src: `v${x.vecteur?.match(/CVSS:([\d.]+)/)?.[1] ?? '3.1'} · Microsoft`, vecteur: x.vecteur, ms_exploite: x.exploite ? 1 : 0,
-          ms: JSON.stringify({ gravite: x.gravite, divulgue: x.divulgue, kbs: x.kbs }), vu: new Date(d.InitialReleaseDate).toISOString() })), this, true);
-        n += k.bulletins(this, v.filter(x => x.exploite || x.gravite === 'Critical').map(x => ({ titre: `${x.id} ${x.titre}`, url: `https://msrc.microsoft.com/update-guide/vulnerability/${x.id}`,
-          date: x.revision ?? d.InitialReleaseDate, gravite: x.exploite ? 'exploitée' : 'critique', resume: x.kbs.length ? 'Correctifs : ' + x.kbs.slice(0, 8).map(q => q.kb).join(', ') : '', cves: [x.id] })), premier);
-        vus[d.ID] = d.CurrentReleaseDate; k.curseur(this.id, JSON.stringify(vus));
+        k.cves(v.filter(x => /^CVE-/.test(x.id)).map(x => ({ id: x.id, titre: x.titre, produits: x.produits, cvss: x.cvss, cvss_rang: x.cvss ? 2 : 0, cvss_src: `v${x.vecteur?.match(/CVSS:([\d.]+)/)?.[1] ?? '3.1'} · Microsoft`, vecteur: x.vecteur, ms_exploite: x.exploite ? 1 : 0,
+          ms: JSON.stringify({ gravite: x.gravite, divulgue: x.divulgue, kbs: x.kbs, ...(x.avis && { avis: x.avis }), ...(x.sans && { sans: true }) }), vu: new Date((x.avis && x.revision) || d.InitialReleaseDate).toISOString(), ...(x.avis && { publie: new Date(x.revision ?? d.InitialReleaseDate).toISOString() }) })), this, true);
+        n += k.bulletins(this, v.filter(x => x.exploite || x.avis || x.gravite === 'Critical').map(x => ({ titre: `${x.avis ?? x.id} ${x.titre}`, url: `https://msrc.microsoft.com/update-guide/vulnerability/${x.avis ?? x.id}`,
+          date: x.revision ?? d.InitialReleaseDate, gravite: x.exploite ? 'exploitée' : x.avis ? 'avis' : 'critique', resume: x.kbs.length ? 'Correctifs : ' + x.kbs.slice(0, 8).map(q => q.kb).join(', ') : x.sans ? `Sans correctif pour l’instant : Microsoft propose des mesures provisoires. Produits : ${x.produits.replaceAll('microsoft ', '').slice(0, 300)}` : '', cves: /^CVE-/.test(x.id) ? [x.id] : [] })), premier);
+        vus[d.ID] = etat; k.curseur(this.id, JSON.stringify(vus));
       }
       return n;
     } },
@@ -138,6 +156,15 @@ export const SOURCES = [
   flux('databreaches', 'DataBreaches', 'actu', 'https://www.databreaches.net/feed/', 15 * MIN, { filtre: recent }),
   flux('lmi', 'Le Monde Informatique', 'actu', 'https://www.lemondeinformatique.fr/flux-rss/thematique/securite/rss.xml', 15 * MIN, { filtre: recent }),
   flux('undernews', 'UnderNews', 'actu', 'https://www.undernews.fr/feed', 15 * MIN, { filtre: recent }),
+  flux('presse-fr', 'Presse française', 'actu', 'https://news.google.com/rss/search?q=' + encodeURIComponent('cyberattaque OR "fuite de données" OR "piratage informatique" when:4d') + '&hl=fr&gl=FR&ceid=FR:fr', 20 * MIN, { lire: t => A.regrouper(A.lireFlux(t)) }),
+  flux('fuites-fr', 'Bonjour la fuite', 'actu', 'https://bonjourlafuite.eu.org/feed.xml', 30 * MIN, { lire: t => A.lireFlux(t).map(x => ({ ...x, resume: `${/🟢/u.test(x.titre) ? 'Fuite confirmée' : /🟠/u.test(x.titre) ? 'Revendication crédible' : 'Revendication peu fiable'}. Données : ${x.resume}`, titre: 'Fuite de données : ' + x.titre.replace(/^[^\p{L}\d]+/u, '') })) }),
+  flux('itconnect', 'IT-Connect', 'actu', 'https://www.it-connect.fr/feed/', 20 * MIN, { filtre: cyber }),
+  flux('next', 'Next', 'actu', 'https://next.ink/feed/', 20 * MIN, { filtre: cyber }),
+  flux('silicon', 'Silicon', 'actu', 'https://www.silicon.fr/feed', 30 * MIN, { filtre: cyber }),
+  flux('lemagit', 'LeMagIT', 'actu', 'https://www.lemagit.fr/rss/ContentSyndication.xml', 30 * MIN, { filtre: cyber }),
+  flux('clubic', 'Clubic', 'actu', 'https://www.clubic.com/feed/news.rss', 20 * MIN, { filtre: cyber }),
+  flux('numerama', 'Numerama', 'actu', 'https://www.numerama.com/cyberguerre/feed/', 30 * MIN, { filtre: cyber }),
+  flux('incyber', 'InCyber', 'actu', 'https://incyber.org/feed/', 30 * MIN, { filtre: recent }),
   flux('talos', 'Cisco Talos', 'actu', 'https://blog.talosintelligence.com/rss/', 15 * MIN, { filtre: recent }),
   flux('securelist', 'Securelist (Kaspersky)', 'actu', 'https://securelist.com/feed/', 15 * MIN, { filtre: recent }),
   flux('eset', 'WeLiveSecurity (ESET)', 'actu', 'https://www.welivesecurity.com/en/rss/feed/', 15 * MIN, { filtre: recent }),
