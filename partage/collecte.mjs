@@ -1,0 +1,69 @@
+// Lancé par GitHub toutes les 30 min environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
+// Le journal d'exécution est public : on n'y écrit que des nombres.
+import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { deriver, fermer, fermerPour, ouvrirCoffre } from './coffre.mjs';
+import { neutraliser } from './amis.mjs';
+import { envoyer } from './push.mjs';
+
+const secret = globalThis.VEILLE = JSON.parse(process.env.VEILLE || readFileSync('secret.json', 'utf8'));
+const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { SOURCES } = await import('./lib/sources.mjs'), { FLUX_OUTILS } = await import('./lib/outils.mjs'), { decrire } = await import('./lib/systemes.mjs');
+const JOUR = 864e5, ilya = j => new Date(Date.now() - j * JOUR).toISOString(), ETAT = 'etat/etat.bin', BASE = 'etat/base.db', MINI = 'etat/mini.db', AMIS = 'etat/amis.db';
+const sel = new Uint8Array(Buffer.from(secret.sel, 'base64')), cle = await deriver(secret.mdp, sel);
+mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); for (const f of [BASE, BASE + '-wal', BASE + '-shm', MINI, AMIS]) rmSync(f, { force: true });
+
+// 1. État du passage précédent.
+if (existsSync(ETAT)) { try { writeFileSync(BASE, await ouvrirCoffre(cle, new Uint8Array(readFileSync(ETAT)))); } catch { console.log('État précédent illisible : on repart de zéro.'); rmSync(BASE, { force: true }); } }
+const m = ouvrir(BASE);
+if (m.reglage('parc') && JSON.stringify(m.reglage('parc')) !== JSON.stringify(secret.parc)) m.definirParc(secret.parc); else m.regler('parc', secret.parc);
+
+// 2. Une lecture de chaque source, dix à la fois. L'EPSS passe en dernier pour noter les failles qui viennent d'arriver.
+const col = new Collecteur(m, () => {}, n => (n === 'nvd' ? process.env.CLE_NVD ?? '' : '')); col.relancer = () => true;
+const due = s => { const r = m.un('SELECT dernier_ok,erreur FROM source WHERE id=?', s.id); return !r?.dernier_ok || r.erreur || Date.now() - Date.parse(r.dernier_ok) > s.chaque * 900; };
+if (!process.argv.includes('--sans-collecte')) {
+  const file = SOURCES.filter(s => s.id !== 'epss' && due(s)); let i = 0;
+  await Promise.all(Array.from({ length: 10 }, async () => { while (i < file.length) await col.lancer(file[i++]); }));
+  if (due({ id: 'epss', chaque: 6 * 3600 }) || !m.reglage('vus')) await col.lancer(SOURCES.find(s => s.id === 'epss'));
+}
+const st = col.statut(); console.log(`${st.filter(s => s.dernier_ok && !s.erreur).length} sources sur ${st.length} fonctionnent.`);
+
+// 3. Ce qui mérite une notification. Au tout premier passage, on note l'existant sans prévenir.
+const avant = m.reglage('vus'), vus = { p1: [], alertes: [], fins: [], ...avant }, messages = [];
+const neufs = (k, l, id) => { const n = l.filter(x => !vus[k].includes(id(x))); vus[k] = [...vus[k], ...n.map(id)].slice(-3000); return avant ? n : []; };
+const p1 = neufs('p1', m.tous(`SELECT id,titre,parc FROM cve WHERE priorite=1 AND date_ref>=? ORDER BY date_ref DESC`, ilya(30)), x => x.id);
+if (p1.length > 3) messages.push({ titre: `${p1.length} nouvelles failles P1`, corps: [...new Set(p1.flatMap(x => x.parc.split('|')))].join(', ').slice(0, 160), url: './#cve?niv=1&statut=ouvert' });
+else for (const x of p1) messages.push({ titre: `P1 : ${x.parc.replaceAll('|', ', ').slice(0, 60)}`, corps: `${x.titre || x.id}. Déjà exploitée.`.slice(0, 200), url: `./#cve?fiche=${x.id}` });
+for (const x of neufs('alertes', m.tous(`SELECT id,titre FROM bulletin WHERE id LIKE 'certfr-alerte:%' AND date>=?`, ilya(14)), x => x.id).slice(0, 3)) messages.push({ titre: 'Alerte CERT-FR', corps: x.titre.slice(0, 200), url: './#bulletins?editeur=CERT-FR%20alertes' });
+const fins = m.tous('SELECT * FROM fin_support').map(x => decrire(x)).filter(x => x.statut === 'proche' && x.jours <= 30).map(x => ({ ...x, cran: x.jours <= 7 ? 7 : 30 }));
+for (const x of neufs('fins', fins, x => `${x.id}/${x.fin}/${x.cran}`).slice(0, 3)) messages.push({ titre: 'Fin de support proche', corps: `${x.nom}${x.edition ? ` (${x.edition})` : ''} : plus que ${x.jours} jours.`, url: './#systemes?etat=proche' });
+if (process.env.ESSAI === 'true') messages.unshift({ titre: 'Veille SOC', corps: 'Les notifications marchent.', url: './#accueil' });
+
+// 4. Envoi. En cas d'échec, on réessaiera au prochain passage.
+// Plusieurs téléphones : un code par ligne.
+const lireAbonnes = t => { try { return [].concat(JSON.parse(t)); } catch { return t.split('\n').filter(x => x.trim()).flatMap(x => JSON.parse(x)); } };
+let abonnes = []; try { abonnes = lireAbonnes(process.env.ABONNEMENT || '[]'); } catch { console.log('Secret ABONNEMENT illisible : copie-le de nouveau depuis le téléphone.'); }
+const [proprio, depot] = (process.env.GITHUB_REPOSITORY || 'exemple/veille').split('/'); let rate = false;
+for (const a of abonnes) for (const x of messages) { const code = await envoyer(a, x, secret.vapid, `https://${proprio}.github.io/${depot}/`).catch(() => 0); if (code === 404 || code === 410) { console.log('Un abonnement a expiré : réactive les notifications sur le téléphone.'); break; } if (code < 200 || code > 299) { rate = true; console.log(`Notification refusée (code ${code}).`); } }
+console.log(`${messages.length} notification(s) à envoyer, ${abonnes.length} téléphone(s).`);
+m.regler('vus', rate && avant ? avant : vus);
+
+// 5. Version légère pour le téléphone.
+m.exec(`DELETE FROM cve WHERE priorite=4 AND date_ref<?`, ilya(120)); m.exec('DELETE FROM bulletin WHERE date<?', ilya(200)); m.exec('DELETE FROM victime WHERE date<?', ilya(95));
+const L = `(produits LIKE '%windows%' OR produits LIKE '%exchange server%')`;
+const alleger = x => x.db.exec(`PRAGMA journal_mode=DELETE; DELETE FROM reglage;
+DELETE FROM cve WHERE exploite=0 AND date_ref<'${ilya(31)}' AND NOT (date_ref>='${ilya(91)}' AND (priorite<=2 OR ${L}));
+UPDATE cve SET refs='[]', description=substr(description,1,170) WHERE priorite=4; UPDATE cve SET ms=NULL, produits=substr(produits,1,160) WHERE priorite=4 AND NOT ${L};
+UPDATE cve SET description=substr(description,1,900) WHERE priorite<4; UPDATE cve SET produits=substr(produits,1,1500) WHERE priorite<4 AND NOT ${L};
+DELETE FROM bulletin WHERE date<'${ilya(31)}' AND genre<>'outil'; UPDATE bulletin SET resume=substr(resume,1,450) WHERE genre<>'outil' OR resume NOT LIKE '%windows%' AND resume NOT LIKE '%exchange%'; UPDATE victime SET description=substr(description,1,220);
+DELETE FROM bulletin_cve WHERE bulletin NOT IN (SELECT id FROM bulletin);`);
+const preparer = (fichier, avant, veille) => { m.db.exec(`VACUUM INTO '${fichier}'`); const x = ouvrir(fichier); avant(x); alleger(x); x.regler('veille', veille); x.regler('parc', veille.parc); x.db.exec('VACUUM'); x.db.close(); return readFileSync(fichier); };
+const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils, flux: secret.flux }), paquet = await fermer(cle, sel, mini); writeFileSync('site/donnees.bin', paquet);
+
+// 6. Accès partagés : un paquet pour l'équipe, un autre sans les outils de l'entreprise pour les amis. Retirer quelqu'un du secret ACCES lui ferme les données suivantes.
+let acces = []; try { acces = JSON.parse(process.env.ACCES || '[]').map(a => ({ t: a.t, k: new Uint8Array(Buffer.from(a.k, 'base64')) })).filter(a => a.k.length === 32); } catch { console.log('Secret ACCES illisible : copie-le de nouveau depuis l’application.'); }
+for (const [t, contenu] of [['equipe', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
+  const cles = acces.filter(a => a.t === t).map(a => a.k).slice(0, 200); rmSync(`site/${t}.bin`, { force: true }); if (cles.length) writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));
+}
+writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique }));
+m.db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE; VACUUM'); m.db.close(); writeFileSync(ETAT, await fermer(cle, sel, readFileSync(BASE)));
+for (const f of [BASE, MINI, AMIS]) rmSync(f, { force: true });
+console.log(`Données : ${(paquet.length / 1e6).toFixed(1)} Mo.`);
