@@ -37,7 +37,9 @@ const ligneCve = c => `<button class="li" data-cve="${esc(c.id)}">${prio(c.prior
 const pager = r => r.total > r.taille ? `<div class="pg"><button class="btn" data-page="${r.page - 1}" ${r.page ? '' : 'disabled'}>Précédent</button>Page ${r.page + 1} sur ${Math.ceil(r.total / r.taille)}<button class="btn" data-page="${r.page + 1}" ${(r.page + 1) * r.taille < r.total ? '' : 'disabled'}>Suivant</button></div>` : '';
 
 /* ---------- état et routeur ---------- */
-const route = () => { const [v, q] = location.hash.slice(1).split('?'); const p = new URLSearchParams(q || ''); if (ZONE) p.delete('pays'); return { v: VUES[v] ? v : 'accueil', p }; };
+/** Pages fermées aux personnes invitées : les sources, les réglages et le partage restent au propriétaire. */
+const fermee = k => !!flux.groupe && k === 'sources' || flux.groupe === 'amis' && k === 'outils';
+const route = () => { const [v, q] = location.hash.slice(1).split('?'); const p = new URLSearchParams(q || ''); if (ZONE) p.delete('pays'); return VUES[v] && !fermee(v) ? { v, p } : { v: 'accueil', p: VUES[v] ? new URLSearchParams() : p }; };
 const majUrl = (ch) => { const { v, p } = route(); for (const [k, x] of Object.entries(ch)) x === '' || x == null || x === false ? p.delete(k) : p.set(k, x); if (!('page' in ch)) p.delete('page'); versListe = true; location.hash = `${v}?${p}`; };
 const chip = (p, k, val, t) => `<button class="chip" data-f="${k}" data-v="${val}" aria-pressed="${p.get(k) === val}">${t}</button>`;
 /** Barre de filtres commune : [clé, valeur, texte, couleur]. Le chiffre dit combien de résultats le filtre donnerait. */
@@ -239,8 +241,8 @@ async function rendre(garder) {
     if (f != null) { const q = $('[data-q]'); q?.focus(); q?.setSelectionRange(f, f); }
   } catch (e) { if (n === tour) $('#vue').innerHTML = vide(esc(!MOBILE && e.message === 'Failed to fetch' ? 'Le serveur local ne répond pas. Relance « Lancer.cmd ».' : e.message)); }
 }
-const menu = () => { $('#nav').innerHTML = [...Map.groupBy(Object.entries(VUES).filter(([k]) => (socPlein() || !['alertes', 'incidents'].includes(k)) && !(flux.groupe === 'amis' && k === 'outils')), ([, v]) => v.g)].map(([g, l]) => `<h3>${g}</h3>` + l.map(([k, v]) => `<a href="#${k}">${v.t}<span class="n" id="n-${k}" hidden></span></a>`).join('')).join(''); }; menu();
-addEventListener('hashchange', () => { aLu = false; if (D.open) D.close(); rendre(); }); flux.addEventListener('groupe', () => { menu(); rendre(true); compteurs(); }); rendre();
+const menu = () => { $('#nav').innerHTML = [...Map.groupBy(Object.entries(VUES).filter(([k]) => (socPlein() || !['alertes', 'incidents'].includes(k)) && !fermee(k)), ([, v]) => v.g)].map(([g, l]) => `<h3>${g}</h3>` + l.map(([k, v]) => `<a href="#${k}">${v.t}<span class="n" id="n-${k}" hidden></span></a>`).join('')).join(''); }; menu();
+addEventListener('hashchange', () => { aLu = false; if (D.open) D.close(); rendre(); }); flux.addEventListener('groupe', () => { menu(); $('#verrouiller').hidden = false; rendre(true); compteurs(); }); rendre();
 
 /* ---------- fiches ---------- */
 const D = $('#fiche'); let courant = null;
@@ -466,7 +468,7 @@ let tm; const attente = new Set();
 const rafraichir = q => { attente.add(q); clearTimeout(tm); tm = setTimeout(() => { const v = VUES[route().v]; if ([...attente].some(x => v.maj.includes(x)) && !document.activeElement?.matches('#vue input:not([data-q]),#vue textarea')) rendre(true); attente.clear(); compteurs(); }, 1200); };
 async function compteurs() {
   try {
-    const [a, s, lus] = await Promise.all([api('accueil'), api('sources'), api('nonlus')]), m = (k, n) => { const e = $('#n-' + k); if (!e) return; e.hidden = !n; e.textContent = n > 99 ? '99+' : n; };
+    const [a, s, lus] = await Promise.all([api('accueil'), flux.groupe ? [] : api('sources'), api('nonlus')]), m = (k, n) => { const e = $('#n-' + k); if (!e) return; e.hidden = !n; e.textContent = n > 99 ? '99+' : n; };
     for (const x of lus) m(x.page, x.n); m('alertes', a.kpi.alertes); m('incidents', a.kpi.incidents);
     const ko = s.filter(x => x.erreur), der = s.map(x => x.dernier_ok).filter(Boolean).sort().at(-1), F = $('#fresh');
     F.querySelector('i').style.setProperty('--c', `var(${ko.length > 5 ? '--alert' : ko.length ? '--amber' : '--mint'})`); F.querySelector('span').textContent = `${MOBILE ? rythme(datee()) : `En direct, dernière lecture ${ilya(der)}`}${ko.length ? `, ${ko.length} flux en erreur` : ''}`;
@@ -478,4 +480,5 @@ sur('cve', c => { if (c.priorite <= 2) notifier(`P${c.priorite} ${c.id}`, `${c.e
 sur('bulletin', b => { if (b.parc && ['bulletin', 'cert'].includes(b.genre)) toast(b.editeur, b.titre, '--amber', () => { location.hash = 'bulletins?parc=1'; }); });
 sur('victime', v => { if (v.pays === 'FR') toast('Revendication en France', `${v.nom}, par ${v.groupe}`, '--vio', () => { location.hash = 'darkweb?pays=FR'; }); });
 flux.onerror = compteurs; compteurs(); setInterval(compteurs, 30e3);
+$('#verrouiller').onclick = () => { if (confirm('Verrouiller cet appareil ? Il faudra retaper ton code pour rouvrir.')) action('oublier', () => {}); };
 const horloge = () => { const n = new Date(); $('#clock').textContent = n.toLocaleTimeString('fr-FR'); $('#today').textContent = n.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); }; horloge(); setInterval(horloge, 1000);

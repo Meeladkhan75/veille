@@ -1,5 +1,5 @@
 // Garde l'application disponible hors ligne et reçoit les notifications, même fermée.
-const V = 'veille', VERSION = 'a1b3daabf3'; // la version change à chaque mise en ligne : l'iPhone voit alors qu'il y a du nouveau
+const V = 'veille', VERSION = 'd46cc51eb4'; // la version change à chaque mise en ligne : l'iPhone voit alors qu'il y a du nouveau
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   await clients.claim(); const l = await clients.matchAll({ type: 'window' });
