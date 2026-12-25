@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1576;
+export const taille = 1579;
 export default {
   0: "Vigilancia y respuesta",
   1: "Activar las notificaciones",
@@ -317,6 +317,7 @@ export default {
   640: "Paste IOCs o un extracto de log",
   642: "Máquinas, cuentas y datos afectados",
   644: "Causa, lección, detección para añadir",
+  658: "Aviso de CERT",
   660: "El fabricante anuncia una o más vulnerabilidades en su producto. Si lo tiene, compruebe su versión y planifique la corrección.",
   662: "El título puede ser más alarmante que los hechos: lea el artículo antes de hablar de él.",
   663: "El fabricante anuncia un cambio en una herramienta que rastrea. Compruebe si afecta a sus configuraciones o procedimientos.",
@@ -503,4 +504,6 @@ export default {
   1514: "{1} y {2} más",
   1516: "{1} y {2} más",
   1574: "no",
+  1576: "en el mundo",
+  1577: "País desconocido",
 };

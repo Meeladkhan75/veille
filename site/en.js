@@ -1576,4 +1576,7 @@ export default [
   ["Langue","Language"],
   ["non","no"],
   ["Ransomware :","Ransomware:"],
+  ["dans le monde","worldwide"],
+  ["Pays inconnu","Unknown country"],
+  ["Entreprise revendiquée","Claimed company"],
 ];
