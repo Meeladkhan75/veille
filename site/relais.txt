@@ -9,7 +9,8 @@ function doGet() { return ContentService.createTextOutput('Relais Veille SOC'); 
 
 function doPost(e) {
   const verrou = LockService.getScriptLock(); let ok = false;
-  try { verrou.waitLock(10000); const g = (e.parameter || {}).g, d = JSON.parse(e.postData.contents); ok = g === undefined ? traiter(d) : g === SECRET_GITHUB && github(d); } catch (x) { console.log(String(x)); } finally { verrou.releaseLock(); }
+  try { verrou.waitLock(10000); const p = e.parameter || {}, g = p.g, d = JSON.parse(p.payload || e.postData.contents); // GitHub envoie l'un ou l'autre selon « Content type »
+    ok = g === undefined ? traiter(d) : g === SECRET_GITHUB && github(d); } catch (x) { console.log(String(x)); } finally { verrou.releaseLock(); }
   return ContentService.createTextOutput(JSON.stringify({ ok: ok })).setMimeType(ContentService.MimeType.JSON);
 }
 
