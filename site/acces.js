@@ -19,7 +19,7 @@ const pret = (async () => {
   E.remove();
 })();
 const signaler = l => { for (const quoi of l) flux.dispatchEvent(new MessageEvent('maj', { data: JSON.stringify({ quoi }) })); };
-export const api = async (u, o = {}) => { await pret; if (o.corps === undefined) return demander('api', { u, meth: 'GET' }); const r = await demander('api', { u, meth: o.m ?? 'POST', corps: JSON.stringify(o.corps) }); if (!u.startsWith('ioc/')) signaler(['cve', 'alerte', 'incident']); return r; };
+export const api = async (u, o = {}) => { await pret; if (o.corps === undefined) return demander('api', { u, meth: 'GET' }); const r = await demander('api', { u, meth: o.m ?? 'POST', corps: JSON.stringify(o.corps) }); if (!/^(ioc|lu)(\/|$)/.test(u)) signaler(['cve', 'alerte', 'incident']); return r; };
 export const datee = () => version?.date;
 async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (!r?.change) return; version = r.version; signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 5 * 60e3);
@@ -34,11 +34,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
   A.addEventListener('click', e => { if (e.target.closest('a')) { mettre(false); scrollTo(0, 0); } });
   addEventListener('keydown', e => { if (e.key === 'Escape' && R.classList.contains('menu-ouvert')) { mettre(false); B.focus(); } });
   let x = null; A.addEventListener('touchstart', e => { x = e.touches[0].clientX; }, { passive: true }); A.addEventListener('touchend', e => { if (x !== null && e.changedTouches[0].clientX - x < -50) mettre(false); x = null; });
-  new MutationObserver(() => { const n = $('#n-cve'); H.querySelector('i').hidden = !n || n.hidden || !+n.textContent.replace('+', ''); }).observe($('#nav'), { subtree: true, childList: true, characterData: true, attributes: true });
+  new MutationObserver(() => { H.querySelector('i').hidden = !document.querySelector('#nav .n:not([hidden])'); }).observe($('#nav'), { subtree: true, childList: true, characterData: true, attributes: true });
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '9cf35b25b0'; let nouvelle = false;
+const VERSION = 'bffbb98bdb'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -50,7 +50,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.a
 const octets = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
 export const panneau = async () => {
   const a = await (await sw)?.pushManager?.getSubscription().catch(() => null);
-  return `<div class="pn mb"><h2>Notifications sur ce téléphone</h2><div class="muted">Nouvelle P1 sur ton parc, alerte CERT-FR, fin de support proche</div>${a ? `<div class="note" style="--c:var(--mint)">Ce téléphone est prêt. Copie son code, puis colle-le dans GitHub, dans le secret <b>ABONNEMENT</b>.</div><button class="btn hot" data-m="copier">Copier le code</button>` : iOS && !installee ? '<div class="note">Ajoute d’abord l’application à l’écran d’accueil, puis ouvre-la depuis son icône.</div>' : `<button class="btn hot" data-m="activer">Activer les notifications</button>`}</div>
+  return `<div class="pn mb"><h2>Notifications sur ce téléphone</h2><div class="muted">Nouvelle P1 sur ton parc, alerte CERT-FR, fin de support proche</div>${a ? `<div class="note" style="--c:var(--mint)"><b>Notifications autorisées sur ce téléphone.</b><br>Si tu les reçois déjà, tu n’as rien à faire. Sinon, copie le code et colle-le dans GitHub, dans le secret <b>ABONNEMENT</b>.</div><button class="btn" data-m="copier">Copier le code</button>` : iOS && !installee ? '<div class="note">Ajoute d’abord l’application à l’écran d’accueil, puis ouvre-la depuis son icône.</div>' : `<button class="btn hot" data-m="activer">Activer les notifications</button>`}</div>
   <div class="pn mb"><h2>Verrouiller</h2><div class="muted">Efface les données et le mot de passe de ce téléphone. Ton suivi est gardé</div><button class="btn" data-m="oublier">Verrouiller ce téléphone</button></div>`;
 };
 export async function action(k, dire) {
