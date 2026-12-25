@@ -1579,4 +1579,6 @@ export default [
   ["dans le monde","worldwide"],
   ["Pays inconnu","Unknown country"],
   ["Entreprise revendiquée","Claimed company"],
+  ["1 h environ","about 1 h"],
+  ["rien de nouveau","nothing new"],
 ];
