@@ -6,6 +6,8 @@ w.onmessage = ({ data: d }) => { const a = attente.get(d.n); attente.delete(d.n)
 const demander = (t, x = {}) => new Promise((ok, ko) => { attente.set(++n, [ok, ko]); w.postMessage({ n, t, ...x }); });
 w.onerror = e => { for (const a of attente.values()) a[1](new Error('Le moteur n’a pas démarré. Il faut iOS 16.4 ou plus.')); attente.clear(); e.preventDefault(); };
 let version = null; export const flux = new EventTarget();
+/** Qui est connecté, en bas du menu : Admin pour le propriétaire, prénom et type d'accès pour les autres. */
+const presenter = () => { const q = $('#qui'), g = { amis: 'Ami', equipe: 'Collègue' }[version.groupe]; q.textContent = !g ? 'Admin' : version.nom ? `${version.nom} · ${g}` : g; q.dataset.g = version.groupe || 'admin'; q.hidden = false; };
 const installee = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, iOS = /iPhone|iPad/.test(navigator.userAgent);
 
 const pret = (async () => {
@@ -17,7 +19,7 @@ const pret = (async () => {
     catch (e) { dire(e.code === 'mdp' && !mdp ? 'Tape ton mot de passe. Il ne sera demandé qu’une fois.' : e.message); F.hidden = false; F.querySelector('button').textContent = e.code === 'mdp' ? 'Ouvrir' : 'Réessayer'; F.querySelector('input').hidden = e.code !== 'mdp'; F.querySelector('button').disabled = false; annoncer(); }
     mdp = await new Promise(ok => { F.onsubmit = e => { e.preventDefault(); const v = $('#vmdp').value; if (!F.querySelector('input').hidden && !v) return; F.querySelector('button').disabled = true; dire('Déverrouillage…'); ok(v || undefined); }; });
   }
-  E.remove(); if (!version.groupe) demander('synchro').catch(() => {}); flux.groupe = version.groupe; if (version.groupe) flux.dispatchEvent(new Event('groupe'));
+  E.remove(); if (!version.groupe) demander('synchro').catch(() => {}); flux.groupe = version.groupe; presenter(); if (version.groupe) flux.dispatchEvent(new Event('groupe'));
 })();
 /** Personnes retirées depuis cet appareil : on dit quand le retrait est vraiment appliqué, et on l'oublie après un jour. */
 let retires = JSON.parse(localStorage.getItem('retires') ?? '[]').filter(x => Date.now() - x.d < 864e5);
@@ -26,7 +28,7 @@ const finir = y => { const l = y?.ajour ? retires.filter(x => !x.fait) : []; if 
 const signaler = l => { for (const quoi of l) flux.dispatchEvent(new MessageEvent('maj', { data: JSON.stringify({ quoi }) })); };
 export const api = async (u, o = {}) => { await pret; if (o.corps === undefined) return demander('api', { u, meth: 'GET' }); const r = await demander('api', { u, meth: o.m ?? 'POST', corps: JSON.stringify(o.corps) }); if (!/^(ioc|lu)(\/|$)/.test(u)) signaler(['cve', 'alerte', 'incident']); return r; };
 export const datee = () => version?.date;
-async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (r?.ferme) { location.reload(); return; } if (!r?.change) return; version = r.version; signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); if (retires.some(x => !x.fait)) demander('synchro').then(finir).catch(() => {}); }
+async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (r?.ferme) { location.reload(); return; } if (!r?.change) return; version = r.version; presenter(); signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); if (retires.some(x => !x.fait)) demander('synchro').then(finir).catch(() => {}); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 60e3);
 
 /* ---------- menu latéral ---------- */
@@ -43,7 +45,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '512e856fed'; let nouvelle = false;
+const VERSION = '0014b75a0f'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });

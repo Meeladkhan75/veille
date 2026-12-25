@@ -1,7 +1,7 @@
 // Lancé par GitHub toutes les 30 min environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, signalDe } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, signalDe } from './coffre.mjs';
 import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
@@ -74,9 +74,10 @@ if (acces) {
   const b = o => Buffer.from(o).toString('base64'), retires = new Set(l.filter(x => x.m).map(x => `${x.t}/${x.m}`)); acces = [...acces.filter(a => !a.k || !retires.has(`${a.t}/${b(a.k)}`)), ...l.filter(x => x.x !== undefined)];
 }
 for (const [t, contenu] of [['equipe', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
-  rmSync(`site/${t}.bin`, { force: true }); rmSync(`site/${t}.relais.bin`, { force: true }); if (!acces) continue; const l = acces.filter(a => a.t === t), ferme = new Set(l.map(a => a.x));
-  const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), cles = [...l.filter(a => a.k?.length === 32).map(a => a.k).slice(0, 100), ...await Promise.all(places.map(async i => deriverBrut(await mdpPlace(cle, t, i), sel)))];
+  rmSync(`site/${t}.bin`, { force: true }); rmSync(`site/${t}.relais.bin`, { force: true }); rmSync(`site/${t}.noms.bin`, { force: true }); if (!acces) continue; const siens = acces.filter(a => a.t === t), ferme = new Set(siens.map(a => a.x)), nomDe = new Map(l.filter(x => x.n && x.t === t).map(x => [x.i ?? x.k, x.n]));
+  const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), gens = [...siens.filter(a => a.k?.length === 32).slice(0, 100).map(a => ({ cle: a.k, nom: nomDe.get(Buffer.from(a.k).toString('base64')) })), ...await Promise.all(places.map(async i => ({ cle: await deriverBrut(await mdpPlace(cle, t, i), sel), nom: nomDe.get(i) })))], cles = gens.map(x => x.cle);
   writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));
+  writeFileSync(`site/${t}.noms.bin`, await fermerNoms(gens)); // le prénom de chacun, lisible de lui seul
   if (relais) writeFileSync(`site/${t}.relais.bin`, await fermerPour(cles, sel, new TextEncoder().encode(relais))); // l'adresse où signaler une première connexion, lisible des seuls invités
 }
 writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique, ...(relais && { signal: true }) }));
