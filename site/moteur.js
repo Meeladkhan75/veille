@@ -106,7 +106,9 @@ const ACTIONS = {
     prevenir().catch(() => {}); return { change: true, version: etat() };
   },
   oublier: () => vider(),
-  acces: async () => (await lireAcces()).filter(x => x.n).map(({ n, t, d }) => ({ n, t, d })),
+  acces: async () => (await lireAcces()).filter(x => x.n).map(({ n, t, d, i }) => ({ n, t, d, code: i !== undefined })),
+  // Le code n'est gardé nulle part : il se recalcule avec la clé du propriétaire. Impossible pour les tout premiers accès, choisis à la main.
+  code: async d => { const x = (await lireAcces()).find(y => y.n === d.nom); if (x?.i === undefined) throw new Error('Le code de cet accès ne peut pas être retrouvé.'); return mdpPlace(moi.cle, x.t, x.i); },
   // Liste : { n, t, i } une place attribuée, { t, x } une place fermée pour toujours, { n, t, k } un tout premier accès.
   ajouter: async d => {
     const l = await lireAcces(), n = String(d.nom ?? '').trim().slice(0, 40), t = d.type === 'equipe' ? 'equipe' : 'amis'; if (!n) throw new Error('Écris d’abord un prénom.');
