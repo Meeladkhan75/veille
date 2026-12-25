@@ -21,10 +21,12 @@ const pret = (async () => {
   }
   E.remove(); if (!version.groupe) demander('synchro').catch(() => {}); flux.groupe = version.groupe; presenter(); if (version.groupe) flux.dispatchEvent(new Event('groupe'));
 })();
-/** Personnes retirées depuis cet appareil : on dit quand le retrait est vraiment appliqué, et on l'oublie après un jour. */
-let retires = JSON.parse(localStorage.getItem('retires') ?? '[]').filter(x => Date.now() - x.d < 864e5);
+/** Personnes retirées depuis cet appareil : on dit quand le retrait est vraiment appliqué, puis le message disparaît après 5 minutes. */
+const frais = x => (x.fait ? Date.now() - x.fait < 5 * 60e3 : Date.now() - x.d < 864e5);
+let retires = JSON.parse(localStorage.getItem('retires') ?? '[]');
 const noter = l => { retires = l; l.length ? localStorage.setItem('retires', JSON.stringify(l)) : localStorage.removeItem('retires'); };
 const finir = y => { const l = y?.ajour ? retires.filter(x => !x.fait) : []; if (!l.length) return; noter(retires.map(x => (x.fait ? x : { ...x, fait: Date.now() }))); for (const x of l) flux.dispatchEvent(new MessageEvent('info', { data: JSON.stringify({ t: `${x.n} n’a plus accès` }) })); };
+const balayer = () => { if (retires.every(frais)) return false; noter(retires.filter(frais)); return true; }; balayer(); setInterval(() => { if (balayer()) signaler(['source']); }, 10e3);
 const signaler = l => { for (const quoi of l) flux.dispatchEvent(new MessageEvent('maj', { data: JSON.stringify({ quoi }) })); };
 export const api = async (u, o = {}) => { await pret; if (o.corps === undefined) return demander('api', { u, meth: 'GET' }); const r = await demander('api', { u, meth: o.m ?? 'POST', corps: JSON.stringify(o.corps) }); if (!/^(ioc|lu)(\/|$)/.test(u)) signaler(['cve', 'alerte', 'incident']); return r; };
 export const datee = () => version?.date;
@@ -45,7 +47,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '7c2c284904'; let nouvelle = false;
+const VERSION = '123fe6015d'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -59,7 +61,7 @@ const octets = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', 
 addEventListener('hashchange', () => { montre = null; });
 let cree = null, montre = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mon parc', equipe: 'Collègue, voit mon parc' };
 const partage = async () => {
-  const y = await demander('synchro').catch(() => ({})), l = await demander('acces'), [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1]; finir(y);
+  const y = await demander('synchro').catch(() => ({})), l = await demander('acces'), [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1]; finir(y); balayer();
   const libre = 'width:auto;flex:1 1 180px', options = `<details style="margin-top:14px"><summary class="muted">Options</summary>
     <div class="muted" style="margin:12px 0 6px">Quelqu’un manque dans la liste ? Tape son prénom et son code.</div><div class="tools"><input type="text" id="pa-qui" placeholder="Prénom" aria-label="Prénom de la personne manquante" maxlength="40" autocomplete="off" style="${libre}"><input type="text" id="pa-mdp" placeholder="amis-…" aria-label="Son code" autocomplete="off" autocapitalize="off" spellcheck="false" style="${libre}"><button class="btn" data-m="retrouver">Remettre dans la liste</button></div>
     ${y.signal ? '<div class="tools" style="margin-top:12px"><button class="btn" data-m="sans-signal">Ne plus être prévenu des connexions</button></div>' : ''}${y.cle ? '<div class="tools" style="margin-top:12px"><button class="btn" data-m="sans-cle">Enlever la clé GitHub de cet appareil</button></div>' : `<div class="muted" style="margin:12px 0 6px">Sans clé GitHub, tout se fait à la main.</div><div class="tools"><button class="btn" data-m="exporter">Copier la liste des retraits</button><a class="btn" href="https://github.com/${esc(compte)}/${esc(depot)}/settings/secrets/actions/ACCES" target="_blank" rel="noopener noreferrer">Ouvrir le secret ACCES</a>${aCopier ? '<button class="btn" data-m="applique">C’est fait</button>' : ''}</div><div class="tools" style="margin-top:8px"><button class="btn" data-m="envoyer">Copier la liste pour un autre appareil</button><input type="text" id="pa-code" placeholder="Colle la liste ici" aria-label="Liste de l’autre appareil" autocomplete="off" style="${libre}"><button class="btn" data-m="recevoir">Ajouter</button></div>`}</details>`;
