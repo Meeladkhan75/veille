@@ -132,7 +132,9 @@ const ACTIONS = {
     const l = await lireAcces(), u = String(d.u ?? '').trim();
     if (u) {
       if (!RELAIS.test(u)) throw new Error('Ce lien ne va pas. Il commence par « https://script.google.com/ » et finit par « /exec ».');
-      if (!await nommer(l, u, true).catch(() => false)) throw new Error('Le script ne répond pas. Vérifie que l’accès est réglé sur « Tout le monde », et que tu as copié tout le script.');
+      let bon; try { bon = await nommer(l, u, true); } catch (e) { throw new Error(`Google n’a pas répondu (${e?.name ?? 'erreur'}). Vérifie que l’accès est sur « Tout le monde », coupe ton bloqueur de publicités, puis réessaie.`); }
+      // Même demande sans e-mail : si elle passe, seul l'envoi d'e-mails est bloqué.
+      if (!bon) throw new Error(await poster(u, { s: await secretRelais() }).catch(() => false) ? 'Le script marche, mais Google lui interdit d’envoyer des e-mails. Il faut l’autoriser de nouveau, en cochant toutes les cases.' : 'Le script déployé n’a pas le bon secret. Copie-le de nouveau depuis cette page, puis déploie une nouvelle version.');
     }
     await ecrireAcces(fusionner([...l, { t: 'signal', u, d: new Date().toISOString() }]));
   },
