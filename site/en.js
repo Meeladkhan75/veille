@@ -1573,4 +1573,7 @@ export default [
   ["vues en 24 h","seen in 24 h"],
   ["1 faille","1 vulnerability"],
   ["{#} failles CVSS 9 ou plus sur ton parc","{} vulnerabilities with CVSS 9 or more on your assets"],
+  ["Langue","Language"],
+  ["non","no"],
+  ["Ransomware :","Ransomware:"],
 ];

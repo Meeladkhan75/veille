@@ -1,5 +1,5 @@
 // Interface. Tout texte venu d'Internet passe par esc() avant affichage.
-import { tr } from './langue.js';
+import { choixLangue, tr } from './langue.js';
 import { $, esc, nb, jr, vide } from './base.js';
 import { pn, barres, cols, empile, jauge, anneau, chaleur, aire, risques, pastille, classement, frise, voyants, matrice, progres } from './graphes.js';
 import { entree, dechiffrer, confettis } from './effets.js';
@@ -445,7 +445,7 @@ function rappelZone(v) {
   if (!ZONE || !DIT[v]) return ''; const sans = paysCert && !paysCert.includes(ZONE) && ['cve', 'bulletins'].includes(v);
   return `<div class="note zone"><span><b>${esc(pays(ZONE))}.</b> ${sans ? 'Aucun CERT de ce pays dans tes sources : il n’y a rien à afficher ici.' : DIT[v]}</span><button class="btn" data-monde>Monde entier</button></div>`;
 }
-const zoneEl = document.createElement('select'); zoneEl.id = 'zone'; zoneEl.setAttribute('aria-label', 'Pays affiché dans toutes les pages'); $('#fresh').before(zoneEl);
+const zoneEl = document.createElement('select'); zoneEl.id = 'zone'; zoneEl.setAttribute('aria-label', 'Pays affiché dans toutes les pages'); $('#fresh').before(zoneEl); zoneEl.insertAdjacentHTML('afterend', choixLangue('langue'));
 function dessinerZone(l) {
   const nom = (a, b) => (b === 'FR') - (a === 'FR') || pays(a).localeCompare(pays(b), 'fr'), gr = (t, x) => x.length ? `<optgroup label="${t}">${x.sort(nom).map(k => `<option value="${k}">${esc(pays(k))}</option>`).join('')}</optgroup>` : '';
   if (ZONE && ![...l.cert, ...l.autres].includes(ZONE)) l.autres.push(ZONE);
