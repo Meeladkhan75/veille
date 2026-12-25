@@ -127,7 +127,8 @@ const ACTIONS = {
     if (!/^(github_pat_|ghp_)\w{20,}$/.test(c)) throw new Error('Une clé GitHub commence par « github_pat_ ». Copie-la en entier.');
     await ecrire('github', await fermer(moi.cle, moi.sel, new TextEncoder().encode(c))); const r = await synchro(true, true); if (r.erreur) { await oublier('github'); throw new Error(r.erreur); }
   },
-  script: async () => { proprio(); const r = await fetch('relais.txt'); if (!r.ok) throw new Error('Script introuvable. Réessaie en ligne.'); return (await r.text()).replace('__SECRET__', await secretRelais()); },
+  script: async () => { proprio(); const r = await fetch('relais.txt'); if (!r.ok) throw new Error('Script introuvable. Réessaie en ligne.'); return (await r.text()).replace('__SECRET__', await secretRelais()).replace('__GITHUB__', await mdpPlace(moi.cle, 'github', 0)); },
+  webhook: async () => { const u = signalDe(await lireAcces())?.u; if (!u) throw new Error('Active d’abord les e-mails de connexion.'); return `${u}?g=${await mdpPlace(moi.cle, 'github', 0)}`; },
   signal: async d => {
     const l = await lireAcces(), u = String(d.u ?? '').trim();
     if (u) {
