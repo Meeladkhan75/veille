@@ -1,7 +1,7 @@
 // Lancé par GitHub toutes les 30 min environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { deriver, fermer, fermerPour, ouvrirCoffre } from './coffre.mjs';
+import { deriver, deriverBrut, fermer, fermerPour, mdpPlace, ouvrirCoffre, PLACES } from './coffre.mjs';
 import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
@@ -58,10 +58,13 @@ DELETE FROM bulletin_cve WHERE bulletin NOT IN (SELECT id FROM bulletin);`);
 const preparer = (fichier, avant, veille) => { m.db.exec(`VACUUM INTO '${fichier}'`); const x = ouvrir(fichier); avant(x); alleger(x); x.regler('veille', veille); x.regler('parc', veille.parc); x.db.exec('VACUUM'); x.db.close(); return readFileSync(fichier); };
 const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils, flux: secret.flux }), paquet = await fermer(cle, sel, mini); writeFileSync('site/donnees.bin', paquet);
 
-// 6. Accès partagés : un paquet pour l'équipe, un autre sans les outils de l'entreprise pour les amis. Retirer quelqu'un du secret ACCES lui ferme les données suivantes.
-let acces = []; try { acces = JSON.parse(process.env.ACCES || '[]').map(a => ({ t: a.t, k: new Uint8Array(Buffer.from(a.k, 'base64')) })).filter(a => a.k.length === 32); } catch { console.log('Secret ACCES illisible : copie-le de nouveau depuis l’application.'); }
+// 6. Accès partagés : un paquet pour l'équipe, un autre sans les outils de l'entreprise pour les amis. Les places sont toujours ouvertes, sauf celles que le secret ACCES ferme ({ t, x }).
+// Il contient aussi les tout premiers accès ({ t, k }). S'il est illisible, on n'ouvre rien : un accès retiré ne doit pas revenir.
+let acces = null; try { acces = JSON.parse(process.env.ACCES?.trim() || '[]').map(a => ({ t: a.t, x: a.x, k: a.k && new Uint8Array(Buffer.from(a.k, 'base64')) })); } catch { console.log('Secret ACCES illisible : copie-le de nouveau depuis l’application.'); }
 for (const [t, contenu] of [['equipe', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
-  const cles = acces.filter(a => a.t === t).map(a => a.k).slice(0, 200); rmSync(`site/${t}.bin`, { force: true }); if (cles.length) writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));
+  rmSync(`site/${t}.bin`, { force: true }); if (!acces) continue; const l = acces.filter(a => a.t === t), ferme = new Set(l.map(a => a.x));
+  const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), cles = [...l.filter(a => a.k?.length === 32).map(a => a.k).slice(0, 100), ...await Promise.all(places.map(async i => deriverBrut(await mdpPlace(cle, t, i), sel)))];
+  writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));
 }
 writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique }));
 m.db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE; VACUUM'); m.db.close(); writeFileSync(ETAT, await fermer(cle, sel, readFileSync(BASE)));

@@ -33,3 +33,11 @@ export async function ouvrirPour(cle, f) {
   }
   throw new Error('Accès refusé');
 }
+
+/* Places partagées : leurs mots de passe se calculent à partir de la clé du propriétaire. La collecte les ouvre d'avance, l'application les attribue, et rien n'est à recopier entre les deux. */
+export const PLACES = 40;
+export async function mdpPlace(cle, type, i) {
+  const h = async x => new Uint8Array(await C.digest('SHA-256', x)), iv = (await h(T.encode(`place ${type} ${i}`))).slice(0, 12);
+  const o = await h(await C.encrypt({ name: 'AES-GCM', iv }, cle, new Uint8Array(32))), A = 'abcdefghjkmnpqrstuvwxyz23456789';
+  return `${type}-${[...o.slice(0, 20)].map(x => A[x % 31]).join('').match(/.{5}/g).join('-')}`;
+}
