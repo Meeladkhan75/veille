@@ -2,13 +2,14 @@
 import { SOURCES, requete } from './sources.mjs';
 import { dateIso, lireDate, cvesDe, annonceExploitation, estAttaque, cleVictime } from './analyse.mjs';
 import { paysDe } from './pays.mjs';
+import { natureDe } from './nature.mjs';
 
 export class Collecteur {
   constructor(m, emettre, cle) {
     this.m = m; this.emettre = emettre; this.lireCle = cle;
     this.etat = new Map(); this.minuteurs = new Map(); this.actif = false;
     // Quand les règles de tri de la presse changent, les articles déjà reçus sont reclassés.
-    if (m.reglage('tri_presse') !== 4) { m.transaction(() => { for (const b of m.tous(`SELECT id,genre,titre,resume FROM bulletin WHERE genre IN ('actu','cert')`)) m.exec('UPDATE bulletin SET attaque=?, pays=? WHERE id=?', b.genre === 'actu' && estAttaque(b.titre) ? 1 : 0, paysDe(b), b.id); }); m.regler('tri_presse', 4); }
+    if (m.reglage('tri_presse') !== 5) { m.transaction(() => { for (const b of m.tous(`SELECT id,genre,editeur,titre,resume FROM bulletin WHERE genre IN ('actu','cert','outil')`)) m.exec('UPDATE bulletin SET attaque=?, pays=?, nature=? WHERE id=?', b.genre === 'actu' && estAttaque(b.titre) ? 1 : 0, paysDe(b), natureDe(b), b.id); }); m.regler('tri_presse', 5); }
   }
   demarrer() {
     this.actif = true;

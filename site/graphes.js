@@ -56,10 +56,21 @@ export function risques(l) {
   const P = (r, g) => r === 'x' ? 1 : r === 'h' || g === 'c' ? 2 : g === 'h' ? 3 : 4, MOT = ['', 'À corriger tout de suite', 'À corriger vite', 'À planifier', 'À surveiller'], n = (r, g) => l.find(x => x.r === r && x.g === g)?.n ?? 0;
   return `<div class="rq"><span></span>${CO.map(([, t, s]) => `<div class="rqc"><b>${t}</b><small>${s}</small></div>`).join('')}${LI.map(([r, t, s], i) => `<div class="rql"><b>${t}</b><small>${s}</small></div>${CO.map(([g, tg], j) => { const p = P(r, g), v = n(r, g); return `<button class="q${p} ${v ? '' : 'zero'}" style="--i:${i * 3 + j}" ${v ? `data-aller="cve?parc=1&statut=ouvert&risque=${r}&grav=${g}"` : 'disabled'} data-tip="${t}, ${tg.toLowerCase()} : ${nb(v)}. ${MOT[p]}"><b>${nb(v)}</b><small>${v ? MOT[p] : 'Rien ici'}</small></button>`; }).join('')}`).join('')}</div>`;
 }
-const initiales = n => { const m = String(n).replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); if (/^\d{2}$/.test(m[1] ?? '')) return m[1]; return (m.length > 1 && m[0].length > 2 ? m[0][0] + m[1][0] : m[0].slice(0, 2)).toUpperCase(); };
-/** Pastille d'un produit : initiales sur une teinte stable. */
-export const pastille = n => `<span class="ps" style="--h:${[...String(n)].reduce((s, c) => (s * 31 + c.codePointAt(0)) % 360, 7)}" aria-hidden="true">${esc(initiales(n))}</span>`;
-/** Petites colonnes sans axe, de la plus ancienne à la plus récente. */
-export const etincelle = l => { const m = Math.max(1, ...l); return `<span class="et" aria-hidden="true">${l.map((n, i) => `<i style="height:${n ? Math.max(14, n / m * 100) : 4}%;--i:${i}"></i>`).join('')}</span>`; };
+const P = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+/** Une image par famille de produit : [test sur le nom, teinte, dessin]. La première qui correspond gagne. */
+const FAMILLES = [
+  [/exchange|proofpoint|mail|outlook/i, 28, '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>'],
+  [/iphone|\bios\b|android|intune|mobile/i, 190, '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>'],
+  [/server|serveur|nutanix|vmware|esxi|linux|debian|ubuntu|red ?hat|noyau|kubernetes|docker|tomcat|apache|veeam|sql/i, 150, '<rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/>'],
+  [/windows|macos|apple|chrome|firefox|edge/i, 215, '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/>'],
+  [/entra|identity|okta|keycloak|cyberark|active directory|\bad\b/i, 48, '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3"/>'],
+  [/defender|sentinel|crowdstrike|splunk|netskope|fortinet|palo|cisco|cert|cisa|ncsc|acsc|incibe|acn|sonicwall|\bf5\b|zero day|citrix|check point|ivanti|pare-feu/i, 350, '<path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.500 7-10V6z"/>'],
+  [/azure|365|office|cloud|\baws\b|servicenow|salesforce/i, 262, '<path d="M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11.300 1.500A3.500 3.500 0 0 1 17 18z"/>'],
+  [/git|jenkins|node|python|java/i, 300, '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>'],
+  [/journal|log|powershell|commande/i, 200, '<path d="M6 3h9l4 4v14H6zM9 12h6M9 16h6"/>'],
+];
+const RESTE = [null, 230, '<path d="m12 3 8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/>'];
+/** Pastille d'un produit : le dessin de sa famille (messagerie, serveur, poste, sécurité…). */
+export const pastille = n => { const [, h, d] = FAMILLES.find(([r]) => r.test(String(n))) ?? RESTE; return `<span class="ps" style="--h:${h}" aria-hidden="true">${P(d)}</span>`; };
 /** Classement : rang, nom, barre et valeur. */
 export const classement = (l, attr, c = '--blue') => { const m = Math.max(1, ...l.map(x => x.n)); return l.length ? `<div class="clt" style="--c:var(${c})">${l.map((x, i) => `<button ${attr(x)} data-tip="${esc(x.lib ?? x.nom)} : ${nb(x.n)}"><em>${i + 1}</em><span><b>${esc(x.lib ?? x.nom)}</b><u class="t"><i style="width:${x.n / m * 100}%"></i></u></span><strong>${nb(x.n)}</strong></button>`).join('')}</div>` : vide('Rien à afficher pour l’instant.'); };
