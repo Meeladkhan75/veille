@@ -8,6 +8,9 @@ let ZONE = (z => (/^[A-Z]{2}$/.test(z ?? '') ? z : ''))(localStorage.getItem('pa
 const api = (u, o) => demander(ZONE && !o ? `${u}${u.includes('?') ? '&' : '?'}zone=${ZONE}` : u, o);
 const lien = (u, t) => /^https?:\/\//i.test(u ?? '') ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t);
 const dt = d => d ? new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+const hm = d => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
+/** Heure de la dernière collecte et de la suivante : GitHub attend 60 minutes, puis met environ 2 minutes. */
+const rythme = d => { if (!d) return 'Données indisponibles'; const t = Date.parse(d), s = t + 62 * 6e4, r = Date.now() - s, j = Date.now() - t > 864e5 ? `le ${jr(d)} ` : ''; return `Mis à jour ${j}à ${hm(t)}, ${r < 0 ? `prochaine vers ${hm(s)}` : r < 15 * 6e4 ? 'prochaine en cours' : 'prochaine en retard'}`; };
 const ilya = d => { if (!d) return 'jamais'; const s = (Date.now() - new Date(d)) / 1e3; return s < 60 ? 'à l’instant' : s < 3600 ? `il y a ${Math.round(s / 60)} min` : s < 86400 ? `il y a ${Math.round(s / 3600)} h` : `il y a ${Math.round(s / 86400)} j`; };
 const pays = (n => c => { try { return c ? n.of(c) : '—'; } catch { return c; } })(new Intl.DisplayNames('fr', { type: 'region' }));
 
@@ -466,11 +469,11 @@ async function compteurs() {
     const [a, s, lus] = await Promise.all([api('accueil'), api('sources'), api('nonlus')]), m = (k, n) => { const e = $('#n-' + k); if (!e) return; e.hidden = !n; e.textContent = n > 99 ? '99+' : n; };
     for (const x of lus) m(x.page, x.n); m('alertes', a.kpi.alertes); m('incidents', a.kpi.incidents);
     const ko = s.filter(x => x.erreur), der = s.map(x => x.dernier_ok).filter(Boolean).sort().at(-1), F = $('#fresh');
-    F.querySelector('i').style.setProperty('--c', `var(${ko.length > 5 ? '--alert' : ko.length ? '--amber' : '--mint'})`); F.querySelector('span').textContent = `${MOBILE ? `Données lues ${ilya(datee())}` : `En direct, dernière lecture ${ilya(der)}`}${ko.length ? `, ${ko.length} flux en erreur` : ''}`;
+    F.querySelector('i').style.setProperty('--c', `var(${ko.length > 5 ? '--alert' : ko.length ? '--amber' : '--mint'})`); F.querySelector('span').textContent = `${MOBILE ? rythme(datee()) : `En direct, dernière lecture ${ilya(der)}`}${ko.length ? `, ${ko.length} flux en erreur` : ''}`;
   } catch { const F = $('#fresh'); F.querySelector('i').style.setProperty('--c', 'var(--alert)'); F.querySelector('span').textContent = MOBILE ? 'Données indisponibles' : 'Serveur local arrêté'; }
 }
 const sur = (t, f) => flux.addEventListener(t, e => f(JSON.parse(e.data)));
-sur('maj', d => rafraichir(d.quoi)); sur('source', () => rafraichir('source'));
+sur('info', d => toast(d.t, '', '--mint')); sur('maj', d => rafraichir(d.quoi)); sur('source', () => rafraichir('source'));
 sur('cve', c => { if (c.priorite <= 2) notifier(`P${c.priorite} ${c.id}`, `${c.exploite ? 'Exploitée. ' : ''}${c.titre}`, () => ouvrir('cve', c.id)); });
 sur('bulletin', b => { if (b.parc && ['bulletin', 'cert'].includes(b.genre)) toast(b.editeur, b.titre, '--amber', () => { location.hash = 'bulletins?parc=1'; }); });
 sur('victime', v => { if (v.pays === 'FR') toast('Revendication en France', `${v.nom}, par ${v.groupe}`, '--vio', () => { location.hash = 'darkweb?pays=FR'; }); });
