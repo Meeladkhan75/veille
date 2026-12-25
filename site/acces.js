@@ -38,7 +38,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = 'cc401ccecd'; let nouvelle = false;
+const VERSION = '7206526232'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -52,11 +52,13 @@ const octets = s => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', 
 let cree = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mes outils', equipe: 'Collègue, voit mes outils' };
 const partage = async () => {
   const l = await demander('acces'), [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1];
-  return `<div class="pn mb"><h2>Partager l’application</h2><div class="muted">Un mot de passe par personne. Fais-le toujours depuis cet appareil : la liste n’est gardée qu’ici</div>
+  return `<div class="pn mb"><h2>Partager l’application</h2><div class="muted">Un mot de passe par personne. ${l.length ? `${l.length} accès dans la liste de cet appareil` : 'Aucun accès dans la liste de cet appareil'}</div>
   <div class="tools" style="margin-top:12px"><input type="text" id="pa-nom" placeholder="Prénom" aria-label="Prénom" maxlength="40" autocomplete="off" style="width:auto;flex:1 1 150px"><select id="pa-type" aria-label="Type d’accès" style="width:auto">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="btn hot" data-m="ajouter">Créer l’accès</button></div>
   ${cree ? `<div class="note" style="--c:var(--mint)"><b>Mot de passe de ${esc(cree.nom)}, affiché une seule fois. Il marche tout de suite :</b><br><span class="mono" style="overflow-wrap:anywhere;user-select:all">${esc(cree.mdp)}</span><br><button class="btn" data-m="copier-mdp" style="margin-top:8px">Copier le mot de passe</button></div>` : ''}
-  ${l.map(x => `<div class="ft" style="padding:8px 0"><b>${esc(x.n)}</b><span class="muted">${TYPES[x.t]}</span><button class="btn" data-m="retirer:${esc(x.n)}">Retirer</button></div>`).join('')}
-  ${aCopier ? `<div class="note" style="--c:var(--amber)"><b>Retrait pas encore appliqué.</b> Copie la liste, ouvre GitHub, et colle-la dans le secret <b>ACCES</b> à la place de l’ancienne. La collecte suivante ferme l’accès.<div class="tools" style="margin:10px 0 0"><button class="btn hot" data-m="exporter">Copier la liste</button><a class="btn" href="https://github.com/${esc(compte)}/${esc(depot)}/settings/secrets/actions/ACCES" target="_blank" rel="noopener noreferrer">Ouvrir GitHub</a><button class="btn" data-m="applique">C’est fait</button></div></div>` : ''}</div>`;
+  ${l.map(x => `<div class="ft" style="padding:8px 0"><b>${esc(x.n)}</b><span class="muted">${TYPES[x.t]}${x.d ? `, depuis le ${new Date(x.d).toLocaleDateString('fr-FR')}` : ''}</span><button class="btn" data-m="retirer:${esc(x.n)}">Retirer</button></div>`).join('')}
+  ${aCopier ? `<div class="note" style="--c:var(--amber)"><b>Retrait pas encore appliqué.</b> Copie la liste, ouvre GitHub, et colle-la dans le secret <b>ACCES</b> à la place de l’ancienne. La collecte suivante ferme l’accès.<div class="tools" style="margin:10px 0 0"><button class="btn hot" data-m="exporter">Copier la liste</button><a class="btn" href="https://github.com/${esc(compte)}/${esc(depot)}/settings/secrets/actions/ACCES" target="_blank" rel="noopener noreferrer">Ouvrir GitHub</a><button class="btn" data-m="applique">C’est fait</button></div></div>` : ''}
+  <details style="margin-top:12px"><summary>Voir la même liste sur mon autre appareil</summary><div class="muted" style="margin:8px 0">1. Ici, copie le code et envoie-le-toi. Il est chiffré.<br>2. Sur l’autre appareil, ouvre cette page et colle-le. À refaire après chaque ajout ou retrait.</div>
+  <div class="tools"><button class="btn" data-m="envoyer">Copier le code</button><input type="text" id="pa-code" placeholder="Colle le code ici" aria-label="Code de l’autre appareil" autocomplete="off" style="width:auto;flex:1 1 150px"><button class="btn" data-m="recevoir">Ajouter la liste</button></div></details></div>`;
 };
 export const panneau = async () => {
   await pret; const G = flux.groupe;
@@ -64,11 +66,15 @@ export const panneau = async () => {
   return `${G ? '' : await partage()}${G === 'amis' ? '' : `<div class="pn mb"><h2>Notifications sur ce téléphone</h2><div class="muted">Nouvelle P1 sur ton parc, alerte CERT-FR, fin de support proche</div>${a ? `<div class="note" style="--c:var(--mint)"><b>Notifications autorisées sur ce téléphone.</b><br>Si tu les reçois déjà, tu n’as rien à faire. Sinon, copie le code et ${G ? 'envoie-le à la personne qui t’a donné l’accès' : 'colle-le dans GitHub, dans le secret <b>ABONNEMENT</b>, un code par ligne'}.</div><button class="btn" data-m="copier">Copier le code</button>` : iOS && !installee ? '<div class="note">Ajoute d’abord l’application à l’écran d’accueil, puis ouvre-la depuis son icône.</div>' : `<button class="btn hot" data-m="activer">Activer les notifications</button>`}</div>`}
   <div class="pn mb"><h2>Verrouiller</h2><div class="muted">Efface les données et le mot de passe de ce téléphone. Ton suivi est gardé</div><button class="btn" data-m="oublier">Verrouiller ce téléphone</button></div>`;
 };
+// Safari n'accepte la copie que pendant le geste : on lui donne le texte sous forme de promesse.
+const copierTexte = p => (window.ClipboardItem ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': p.then(t => new Blob([t], { type: 'text/plain' })) })]) : p.then(t => navigator.clipboard.writeText(t)));
 export async function action(k, dire) {
+  if (k === 'envoyer') { await copierTexte(demander('envoyer')); return dire('Code copié. Colle-le sur ton autre appareil', '--mint'); }
+  if (k === 'recevoir') { const code = $('#pa-code').value; if (!code.trim()) return dire('Colle d’abord le code de ton autre appareil.', '--alert'); const n = await demander('recevoir', { code }); $('#pa-code').value = ''; dire(`Liste à jour : ${n} accès`, '--mint'); return true; }
   if (k === 'ajouter') { const nom = $('#pa-nom').value.trim(); cree = { nom, mdp: await demander('ajouter', { nom, type: $('#pa-type').value }) }; $('#pa-nom').value = ''; return true; }
   if (k === 'copier-mdp') { await navigator.clipboard.writeText(cree.mdp); return dire('Mot de passe copié', '--mint'); }
   if (k.startsWith('retirer:')) { const nom = k.slice(8); if (!confirm(`Retirer l’accès de ${nom} ?`)) return; await demander('retirer', { nom }); if (cree?.nom === nom) cree = null; retrait(true); return true; }
-  if (k === 'exporter') { await navigator.clipboard.writeText(await demander('exporter')); return dire('Liste copiée. Colle-la dans le secret ACCES sur GitHub', '--mint'); }
+  if (k === 'exporter') { await copierTexte(demander('exporter')); return dire('Liste copiée. Colle-la dans le secret ACCES sur GitHub', '--mint'); }
   if (k === 'applique') { retrait(false); return true; }
   if (k === 'oublier') { await demander('oublier'); location.reload(); return; }
   const r = await sw; if (!r?.pushManager) return dire('Ce navigateur ne gère pas les notifications.', '--alert');
