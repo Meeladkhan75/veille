@@ -1,7 +1,7 @@
 // Tourne à part de l'affichage : déchiffre les données et répond aux mêmes questions que le serveur du PC.
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
-import { deriver, deriverBrut, fermer, ouvrirCoffre, ouvrirPour, selDe } from './coffre.mjs';
+import { deriver, fermer, mdpPlace, ouvrirCoffre, ouvrirPour, PLACES, selDe } from './coffre.mjs';
 
 const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
@@ -39,7 +39,6 @@ const garder = () => ecrire('locales', Object.fromEntries(LOCALES.map(t => [t, m
 const proprio = () => { if (!moi || moi.f !== 'donnees') throw new Error('Réservé au propriétaire'); };
 const lireAcces = async () => { proprio(); const c = await lire('acces'); if (!c) return []; try { return JSON.parse(new TextDecoder().decode(await ouvrirCoffre(moi.cle, c))); } catch { return []; } };
 const ecrireAcces = async l => ecrire('acces', await fermer(moi.cle, moi.sel, new TextEncoder().encode(JSON.stringify(l))));
-const b64 = o => btoa(String.fromCharCode(...o)), tirer = () => { const A = 'abcdefghjkmnpqrstuvwxyz23456789'.slice(0, 31), r = []; while (r.length < 20) for (const x of crypto.getRandomValues(new Uint8Array(32))) if (x < 248 && r.length < 20) r.push(A[x % 31]); return r.join('').match(/.{5}/g).join('-'); };
 async function repondre(u, meth, corps) {
   if (meth === 'GET' && memo.has(u)) return memo.get(u);
   const url = new URL('/api/' + u, 'http://local');
@@ -55,10 +54,16 @@ const ACTIONS = {
   charger: d => charger(d.mdp), api: d => repondre(d.u, d.meth, d.corps),
   maj: async () => { const v = await enLigne().catch(() => null); if (!v || v.date === version?.date) return { change: false, version: etat() }; await charger(); return { change: true, version: etat() }; },
   oublier: async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version']) await oublier(k); },
-  acces: async () => (await lireAcces()).map(({ n, t, d }) => ({ n, t, d })),
-  ajouter: async d => { const l = await lireAcces(), n = String(d.nom ?? '').trim().slice(0, 40), t = d.type === 'equipe' ? 'equipe' : 'amis'; if (!n) throw new Error('Écris d’abord un prénom.'); if (l.some(x => x.n.toLowerCase() === n.toLowerCase())) throw new Error('Ce prénom est déjà dans la liste.'); const mdp = `${t}-${tirer()}`; l.push({ n, t, d: new Date().toISOString(), k: b64(await deriverBrut(mdp, moi.sel)) }); await ecrireAcces(l); return mdp; },
-  retirer: async d => { await ecrireAcces((await lireAcces()).filter(x => x.n !== d.nom)); },
-  exporter: async () => JSON.stringify((await lireAcces()).map(({ t, k }) => ({ t, k }))),
+  acces: async () => (await lireAcces()).filter(x => x.n).map(({ n, t, d }) => ({ n, t, d })),
+  // Liste : { n, t, i } une place attribuée, { t, x } une place fermée pour toujours, { n, t, k } un tout premier accès.
+  ajouter: async d => {
+    const l = await lireAcces(), n = String(d.nom ?? '').trim().slice(0, 40), t = d.type === 'equipe' ? 'equipe' : 'amis'; if (!n) throw new Error('Écris d’abord un prénom.');
+    if (l.some(x => x.n?.toLowerCase() === n.toLowerCase())) throw new Error('Ce prénom est déjà dans la liste.');
+    const pris = new Set(l.filter(x => x.t === t).map(x => x.i ?? x.x)), libres = Array.from({ length: PLACES }, (_, i) => i).filter(i => !pris.has(i)); if (!libres.length) throw new Error('Toutes les places sont prises.');
+    const i = libres[crypto.getRandomValues(new Uint32Array(1))[0] % libres.length]; l.push({ n, t, i, d: new Date().toISOString() }); await ecrireAcces(l); return mdpPlace(moi.cle, t, i);
+  },
+  retirer: async d => { await ecrireAcces((await lireAcces()).flatMap(x => (x.n !== d.nom ? [x] : x.i === undefined ? [] : [{ t: x.t, x: x.i }]))); },
+  exporter: async () => JSON.stringify((await lireAcces()).filter(x => x.k || x.x !== undefined).map(({ t, k, x }) => ({ t, k, x }))),
 };
 let suite = Promise.resolve();
 onmessage = ({ data: d }) => { const f = () => ACTIONS[d.t](d).then(r => postMessage({ n: d.n, r }), e => postMessage({ n: d.n, e: e.message || 'Erreur', code: e.code })); if (d.t === 'api') suite.then(f); else suite = suite.then(f); };
