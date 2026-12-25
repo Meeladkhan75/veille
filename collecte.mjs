@@ -1,4 +1,4 @@
-// Lancé par GitHub toutes les 30 min environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
+// Lancé par GitHub toutes les heures environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, signalDe } from './coffre.mjs';
