@@ -63,7 +63,7 @@ DELETE FROM bulletin_cve WHERE bulletin NOT IN (SELECT id FROM bulletin);`);
 const preparer = (fichier, avant, veille) => { m.db.exec(`VACUUM INTO '${fichier}'`); const x = ouvrir(fichier); avant(x); alleger(x); x.regler('veille', veille); x.regler('parc', veille.parc); x.db.exec('VACUUM'); x.db.close(); return readFileSync(fichier); };
 const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils, flux: secret.flux }), paquet = await fermer(cle, sel, mini); writeFileSync('site/donnees.bin', paquet);
 
-// 6. Accès partagés : un paquet pour l'équipe, un autre sans les outils de l'entreprise pour les amis. Les places sont toujours ouvertes, sauf celles que le secret ACCES ferme ({ t, x }).
+// 6. Accès partagés : un paquet pour l'équipe, un autre sans le parc pour les amis. Les places sont toujours ouvertes, sauf celles que le secret ACCES ferme ({ t, x }).
 // Il contient aussi les tout premiers accès ({ t, k }). S'il est illisible, on n'ouvre rien : un accès retiré ne doit pas revenir.
 let relais = ''; let acces = null; try { acces = JSON.parse(process.env.ACCES?.trim() || '[]').map(a => ({ t: a.t, x: a.x, k: a.k && new Uint8Array(Buffer.from(a.k, 'base64')) })); } catch { console.log('Secret ACCES illisible : copie-le de nouveau depuis l’application.'); }
 // La liste envoyée par l'application arrive chiffrée avec la clé du propriétaire. Elle s'ajoute à acces.bin, gardé dans le dépôt : un retrait est définitif, même si une vieille liste revient.

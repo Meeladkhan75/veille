@@ -28,8 +28,8 @@ async function charger(mdp) {
   m?.db.close(); preparer(sql, octets);
   if (!globalThis.VEILLE) { const { DatabaseSync } = await import('./shim.js'), d = new DatabaseSync(); globalThis.VEILLE = JSON.parse(d.prepare(`SELECT valeur FROM reglage WHERE cle='veille'`).get().valeur); d.close(); preparer(sql, octets); }
   const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { creerApi } = await import('./lib/api.mjs');
-  m = ouvrir(''); if (groupe() === 'amis') { const p = await lire('parcAmi'); if (p?.length) m.definirParc(p); }
-  if (!groupe()) { const p = parcDe(await lireAcces())?.l; if (p && JSON.stringify(p) !== JSON.stringify(m.parc())) m.definirParc(p); } // changé ici, et pas encore repris par la collecte // ses propres produits, gardés dans son téléphone
+  m = ouvrir(''); if (groupe()) await oublier('parcAmi'); // ancien réglage des amis, qui n'ont plus de page Mon parc
+  if (!groupe()) { const p = parcDe(await lireAcces())?.l; if (p && JSON.stringify(p) !== JSON.stringify(m.parc())) m.definirParc(p); } // changé ici, et pas encore repris par la collecte
   const l = await lire('locales'); if (l) m.transaction(() => { for (const t of LOCALES) for (const x of l[t] ?? []) { const k = Object.keys(x); m.exec(`INSERT OR REPLACE INTO ${t}(${k.join(',')}) VALUES(${k.map(() => '?').join(',')})`, ...Object.values(x)); } });
   const requete = async (u, { delai = 8e3 } = {}) => { const r = await fetch(u, { signal: AbortSignal.timeout(delai) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r; };
   R = creerApi(m, { col: new Collecteur(m, () => {}, () => ''), cle: () => '', emettre: () => {}, requete }); memo = new Map(); if (!l?.lu) await garder();
@@ -80,11 +80,12 @@ async function synchroniser(force, seul) {
 async function repondre(u, meth, corps) {
   if (meth === 'GET' && memo.has(u)) return memo.get(u);
   if (groupe() && /^(sources|cles)(\/|$)/.test(u)) { if (u === 'cles') return {}; proprio(); }
+  if (u === 'parc' && meth !== 'GET') proprio();
   const url = new URL('/api/' + u, 'http://local');
   for (const [me, re, f] of R) {
     const x = url.pathname.match(re); if (!x || me !== meth) continue;
     const r = await f({ p: url.searchParams, x, b: JSON.parse(corps ?? '{}') });
-    if (meth === 'GET') memo.set(u, r); else { memo.clear(); if (!u.startsWith('ioc/')) await garder(); if (u === 'parc') { if (groupe()) await ecrire('parcAmi', m.parc()); else { await ecrireAcces(fusionner([...await lireAcces(), { t: 'parc', l: m.parc(), d: new Date().toISOString() }])); synchro(true).catch(() => {}); } } }
+    if (meth === 'GET') memo.set(u, r); else { memo.clear(); if (!u.startsWith('ioc/')) await garder(); if (u === 'parc') { await ecrireAcces(fusionner([...await lireAcces(), { t: 'parc', l: m.parc(), d: new Date().toISOString() }])); synchro(true).catch(() => {}); } }
     return r;
   }
   throw new Error('Route inconnue');

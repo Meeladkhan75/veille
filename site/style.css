@@ -169,3 +169,5 @@ pre{background:var(--ink);border:1px solid var(--line);border-radius:9px;padding
 @media (max-width:1560px){.hero:has(.bref){grid-template-columns:330px minmax(0,1fr)}.hero:has(.bref) .lvl{grid-row:span 2}.bref{border-right:0;border-bottom:1px solid var(--line)}}
 @media (max-width:1200px){.hero:has(.bref){grid-template-columns:minmax(0,1fr)}.hero:has(.bref) .lvl{grid-row:auto}}@media (max-width:820px){.bref{padding:16px}.bref button{font-size:15.5px}}
 aside .foot .chip[hidden]{display:none!important}
+.mobile aside .foot{flex:none;padding-bottom:14px}.mobile aside .foot .chip{display:inline-block;margin-right:8px}
+.mobile #today{display:block}

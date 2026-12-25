@@ -454,8 +454,8 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     met('cve', () => {
       const r = [], ech = passe ? [] : cves(`c.parc IS NOT NULL AND c.kev_echeance>=? AND c.kev_echeance<=? AND ${OUVERT} ORDER BY c.kev_echeance`, j, new Date(Date.now() + 2 * JOUR).toISOString().slice(0, 10));
       for (const c of ech.slice(0, max(3))) r.push({ ton: 'alerte', tag: c.kev_echeance === j ? 'Échéance aujourd’hui' : `Échéance le ${fj(c.kev_echeance)}`, titre: `${nom(c)} : ${nomCve(c)}`, detail: 'Attaques confirmées par la CISA, dans ton parc', cve: c.id });
-      const kev = cves(`c.kev_date>=? AND c.kev_date<? AND ${passe ? '1=1' : OUVERT} ORDER BY c.parc IS NULL, c.kev_date DESC`, passe ? j : depuis(3).slice(0, 10), fin).filter(c => !ech.some(e => e.id === c.id)), ou = kev.some(c => c.parc) ? ', dont ton parc' : ', hors de ton parc';
-      if (kev.length && passe) for (const c of kev.slice(0, max(3))) r.push({ ton: 'alerte', tag: 'Exploité', titre: `${nom(c)} : ${nomCve(c)}`, detail: c.parc ? 'Ajoutée au KEV ce jour-là, dans ton parc' : 'Ajoutée au KEV ce jour-là, hors de ton parc', cve: c.id });
+      const kev = cves(`c.kev_date>=? AND c.kev_date<? AND ${passe ? '1=1' : OUVERT} ORDER BY c.parc IS NULL, c.kev_date DESC`, passe ? j : depuis(3).slice(0, 10), fin).filter(c => !ech.some(e => e.id === c.id)), suivi = m.parc().length, ou = !suivi ? '' : kev.some(c => c.parc) ? ', dont ton parc' : ', hors de ton parc';
+      if (kev.length && passe) for (const c of kev.slice(0, max(3))) r.push({ ton: 'alerte', tag: 'Exploité', titre: `${nom(c)} : ${nomCve(c)}`, detail: `Ajoutée au KEV ce jour-là${!suivi ? '' : c.parc ? ', dans ton parc' : ', hors de ton parc'}`, cve: c.id });
       else if (kev.length) r.push({ ton: 'alerte', tag: 'Exploité', titre: cite(kev), detail: `${kev.length} faille${s(kev.length)} ajoutée${s(kev.length)} au KEV en 3 jours${ou}`, ...lien(kev, 'cve?kev=3') });
       for (const c of cves(`${SANS} AND c.date_ref>=? AND c.date_ref<? AND ${passe ? '1=1' : OUVERT} ORDER BY c.exploite DESC, c.date_ref DESC LIMIT 3`, passe ? j : depuis(30), fin)) r.push({ ton: c.exploite ? 'alerte' : 'attention', tag: 'Sans correctif', titre: `${nom(c)} : ${nomCve(c)}`, detail: `${c.exploite ? 'Déjà exploitée' : 'Pas d’attaque connue'}. Mesures provisoires chez Microsoft`, cve: c.id });
       const crit = passe ? cves('c.parc IS NOT NULL AND c.cvss>=9 AND c.publie>=? AND c.publie<? ORDER BY c.cvss DESC', j, fin) : cves(`c.parc IS NOT NULL AND c.exploite=0 AND c.cvss>=9 AND ${EVT}>=? AND c.date_ref>=? AND ${OUVERT} ORDER BY c.cvss DESC`, depuis(1), depuis(30));
@@ -505,7 +505,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     if (v.length) P.push({ ton: 'info', tete: 'Ransomware', texte: `${v.length} organisation${s(v.length)} ${zone ? `(${nomPays(zone)})` : 'en France'} revendiquée${s(v.length)} en 2 jours : ${et([...v.slice(0, 3).map(x => x.nom), ...(v.length > 3 ? [`${v.length - 3} autre${s(v.length - 3)}`] : [])])}. Non vérifié.`, aller: `darkweb?${zone ? '' : 'pays=FR&'}jours=7` });
 
     const t = [gc.length && `Attaques sur ${et(gc.slice(0, 2).map(x => x[0]))}`, sans.length && `${gc.length ? 'f' : 'F'}aille ${nom(sans[0])} sans correctif`].filter(Boolean);
-    return { titre: t.join(', ') || (p1 ? `${p1} faille${s(p1)} P1 à traiter` : crit.length ? `Failles critiques sur ${et(gk.slice(0, 2).map(x => x[0]))}` : 'Rien d’urgent sur ton parc'), phrases: P };
+    return { titre: t.join(', ') || (p1 ? `${p1} faille${s(p1)} P1 à traiter` : crit.length ? `Failles critiques sur ${et(gk.slice(0, 2).map(x => x[0]))}` : (m.parc().length ? 'Rien d’urgent sur ton parc' : 'Rien d’urgent')), phrases: P };
   }
 
   // ---------- Routes ----------
