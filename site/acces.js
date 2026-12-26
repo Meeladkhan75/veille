@@ -52,7 +52,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = 'd922e7713f'; let nouvelle = false;
+const VERSION = '74cc88c042'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -74,10 +74,12 @@ setInterval(quiEstLa, 60e3); document.addEventListener('visibilitychange', quiEs
 /** Partage : visible du propriétaire seulement. Le code d'une personne se revoit à la demande, et se masque en quittant la page. */
 addEventListener('hashchange', () => { montre = null; });
 let cree = null, montre = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mon parc', equipe: 'Collègue, voit mon parc', analyste: 'Analyste, voit aussi les sources' };
-const PAGES_ROLE = { accueil: 'Vue d’ensemble', cve: 'Failles et CVE', bulletins: 'Bulletins éditeurs', actus: 'Attaques et actualités', darkweb: 'Dark web', outils: 'Nouveautés outils', systemes: 'Systèmes', formation: 'S’entraîner', parc: 'Mon parc', sources: 'Sources' };
-const ROLES_DEF = { amis: ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation'], equipe: ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation', 'parc'], analyste: ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation', 'parc', 'sources'] };
+const PAGES_ROLE = { accueil: 'Vue d’ensemble', cve: 'Failles et CVE', bulletins: 'Bulletins éditeurs', actus: 'Attaques et actualités', darkweb: 'Dark web', outils: 'Nouveautés outils', systemes: 'Systèmes', formation: 'S’entraîner', parc: 'Mon parc', sources: 'Sources', soc: 'Partie SOC (Alertes, Incidents)' };
+const VEILLE = ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation'];
+const POSSIBLE = { amis: [...VEILLE, 'soc'], equipe: [...VEILLE, 'parc', 'soc'], analyste: [...VEILLE, 'parc', 'sources', 'soc'] };
+export const DEFAUT = { amis: [...VEILLE], equipe: [...VEILLE, 'parc'], analyste: [...VEILLE, 'parc', 'sources'] };
 const NOMROLE = { amis: 'Ami', equipe: 'Collègue', analyste: 'Analyste' };
-export const rolesSection = async () => { const cfg = await demander('droits').catch(() => ({})); return `<div class="pn mb" id="roles"><h2>Rôles</h2><div class="muted">Coche ce que chaque rôle peut voir. Toi (Admin) vois tout.</div>${Object.keys(ROLES_DEF).map(role => `<div class="rl"><b>${NOMROLE[role]}</b><div class="cols">${ROLES_DEF[role].map(k => { const bloque = k === 'accueil', coche = bloque || !(cfg[role] || []).includes(k); return `<label class="ch"><input type="checkbox" data-role="${role}" data-page="${k}"${coche ? ' checked' : ''}${bloque ? ' disabled' : ''}><span>${PAGES_ROLE[k]}</span></label>`; }).join('')}</div></div>`).join('')}<div class="muted" style="margin-top:10px">Chaque changement s’applique tout de suite. Les invités le voient à la prochaine mise à jour.</div></div>`; };
+export const rolesSection = async () => { const cfg = await demander('droits').catch(() => ({})); return `<div class="pn mb" id="roles">${Object.keys(POSSIBLE).map(role => { const vis = cfg[role] ?? DEFAUT[role]; return `<div class="rl"><b>${NOMROLE[role]}</b><div class="cols">${POSSIBLE[role].map(k => { const bloque = k === 'accueil', coche = bloque || vis.includes(k); return `<label class="ch"><input type="checkbox" data-role="${role}" data-page="${k}"${coche ? ' checked' : ''}${bloque ? ' disabled' : ''}><span>${PAGES_ROLE[k]}</span></label>`; }).join('')}</div></div>`; }).join('')}<div class="muted" style="margin-top:10px">Chaque changement s’applique tout de suite. Les invités le voient à la prochaine mise à jour.</div></div>`; };
 const partage = async () => {
   const y = await demander('synchro').catch(() => ({})), l = await demander('acces'), [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1]; finir(y); balayer();
   const libre = 'width:auto;flex:1 1 180px', options = `<details style="margin-top:14px"><summary class="muted">Options</summary>
@@ -123,7 +125,7 @@ export async function action(k, dire) {
   if (k === 'signal') { const u = $('#pa-relais').value; if (!u.trim()) return dire('Colle d’abord le lien de l’application Web.', '--alert'); await demander('signal', { u }); $('#pa-relais').value = ''; await auto(); dire('C’est activé. Un e-mail d’essai arrive', '--mint'); return true; }
   if (k === 'sans-signal') { await demander('signal', { u: '' }); await auto(); dire('Tu ne seras plus prévenu', '--mint'); return true; }
   if (k === 'exporter') { await copierTexte(demander('exporter')); return dire('Liste copiée. Colle-la dans le secret ACCES sur GitHub', '--mint'); }
-  if (k === 'droits') { const r = { amis: [], equipe: [], analyste: [] }; document.querySelectorAll('#roles input[data-role]').forEach(i => { if (!i.checked) r[i.dataset.role].push(i.dataset.page); }); await demander('reglerDroits', { r }); return dire('Rôle mis à jour. Les invités l’auront à la prochaine mise à jour.', '--mint'); }
+  if (k === 'droits') { const r = { amis: [], equipe: [], analyste: [] }; document.querySelectorAll('#roles input[data-role]').forEach(i => { if (i.checked) r[i.dataset.role].push(i.dataset.page); }); await demander('reglerDroits', { r }); return dire('Rôle mis à jour. Les invités l’auront à la prochaine mise à jour.', '--mint'); }
   if (k === 'applique') { retrait(false); return true; }
   if (k === 'oublier') { await demander('oublier'); noter([]); location.reload(); return; }
   const r = await sw; if (!r?.pushManager) return dire('Ce navigateur ne gère pas les notifications.', '--alert');
