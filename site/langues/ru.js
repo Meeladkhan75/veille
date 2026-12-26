@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1601;
+export const taille = 1603;
 export default {
   0: "Мониторинг и реагирование",
   1: "Включить уведомления",
@@ -498,4 +498,6 @@ export default {
   1582: "Не в сети",
   1583: "ещё не заходил(а)",
   1584: "Пригласивший вас человек видит, когда вы в сети",
+  1601: "Аналитик",
+  1602: "Аналитик, также видит источники",
 };
