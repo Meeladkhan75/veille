@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1581;
+export const taille = 1601;
 export default {
   0: "监测与响应",
   1: "开启通知",
@@ -445,4 +445,8 @@ export default {
   1577: "未知国家/地区",
   1579: "约 1 小时",
   1580: "无新内容",
+  1581: "在线",
+  1582: "离线",
+  1583: "尚未出现",
+  1584: "邀请你的人可以看到你何时在线",
 };

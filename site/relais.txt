@@ -1,4 +1,4 @@
-// Veille SOC : t'envoie un e-mail quand une personne invitée se connecte pour la première fois sur un appareil.
+// Veille SOC : t'envoie un e-mail quand une personne invitée se connecte pour la première fois sur un appareil, et retient quand chacune a ouvert l'application.
 // Ce script reste dans ton compte Google. Ne le partage pas : il contient ton secret.
 const SECRET = '__SECRET__';
 const APPAREILS = ['iPhone', 'iPad', 'Android', 'Mac', 'Windows', 'Linux'];
@@ -6,9 +6,29 @@ const APPAREILS = ['iPhone', 'iPad', 'Android', 'Mac', 'Windows', 'Linux'];
 function doGet() { return ContentService.createTextOutput('Relais Veille SOC'); }
 
 function doPost(e) {
-  const verrou = LockService.getScriptLock(); let ok = false;
-  try { verrou.waitLock(10000); ok = traiter(JSON.parse(e.postData.contents)); } catch (x) { console.log(String(x)); } finally { verrou.releaseLock(); }
-  return ContentService.createTextOutput(JSON.stringify({ ok: ok })).setMimeType(ContentService.MimeType.JSON);
+  let r = { ok: false };
+  try { const d = JSON.parse(e.postData.contents); r = d.p !== undefined ? { ok: present(d.p) } : d.qui ? enLigne(d) : { ok: seul(d) }; } catch (x) { console.log(String(x)); }
+  return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// L'application d'une personne invitée est ouverte. On garde seulement l'heure du dernier passage, sans historique.
+function present(p) {
+  const P = PropertiesService.getScriptProperties(), c = 'la_' + p; if (!/^[0-9a-f]{40}$/.test(p) || P.getProperty(c) === null) return false;
+  P.setProperty(c, String(Date.now())); return true;
+}
+
+// Ton application demande qui est là : elle donne la liste des personnes invitées, celles qui n'y sont plus sont oubliées.
+function enLigne(d) {
+  if (d.s !== SECRET) return { ok: false };
+  const P = PropertiesService.getScriptProperties(), tout = P.getProperties(), vus = {}, l = d.qui.filter(function (p) { return /^[0-9a-f]{40}$/.test(p); });
+  l.forEach(function (p) { const t = tout['la_' + p]; if (t === undefined) P.setProperty('la_' + p, '0'); else if (Number(t)) vus[p] = Math.max(0, Math.round((Date.now() - Number(t)) / 1000)); });
+  Object.keys(tout).forEach(function (c) { if (c.indexOf('la_') === 0 && l.indexOf(c.slice(3)) < 0) P.deleteProperty(c); });
+  return { ok: true, vus: vus };
+}
+
+function seul(d) {
+  const verrou = LockService.getScriptLock(); verrou.waitLock(10000);
+  try { return traiter(d); } finally { verrou.releaseLock(); }
 }
 
 function traiter(d) {

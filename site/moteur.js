@@ -2,7 +2,7 @@
 import './dates.js';
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
-import { deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, parcDe, PLACES, selDe, signalDe } from './coffre.mjs';
+import { cleDe, deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, jetonPresence, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, parcDe, PLACES, selDe, signalDe } from './coffre.mjs';
 
 const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
@@ -30,7 +30,7 @@ async function charger(mdp) {
   if (mdp) cle = await deriver(mdp, sel); else if (garde && memes(garde.sel, sel)) cle = garde.cle;
   if (!cle) throw refus('Mot de passe demandé', 'mdp');
   let octets; try { octets = await (f === 'donnees' ? ouvrirCoffre : ouvrirPour)(cle, paquet); } catch { throw refus(f === 'donnees' ? 'Mot de passe incorrect.' : 'Mot de passe incorrect, ou accès retiré.', 'mdp'); }
-  moi = { cle, sel, f }; await ecrire('cle', moi); await ecrire('paquet', paquet); await ecrire('paquetDe', f); if (v) await ecrire('version', v); version = await lire('version'); await lirePrenom(!!mdp);
+  moi = { cle, sel, f }; if (mdp) await oublier('presents'); await ecrire('cle', moi); await ecrire('paquet', paquet); await ecrire('paquetDe', f); if (v) await ecrire('version', v); version = await lire('version'); await lirePrenom(!!mdp);
   sql ??= await init({ print() {}, printErr() {} });
   m?.db.close(); preparer(sql, octets);
   if (!globalThis.VEILLE) { const { DatabaseSync } = await import('./shim.js'), d = new DatabaseSync(); globalThis.VEILLE = JSON.parse(d.prepare(`SELECT valeur FROM reglage WHERE cle='veille'`).get().valeur); d.close(); preparer(sql, octets); }
@@ -51,7 +51,7 @@ const ecrireAcces = async l => ecrire('acces', await fermer(moi.cle, moi.sel, ne
 const cleGithub = async () => { const c = await lire('github'); if (!c) return null; try { return new TextDecoder().decode(await ouvrirCoffre(moi.cle, c)); } catch { return null; } };
 /* Première connexion d'une personne invitée : signalée au script Google du propriétaire, avec un jeton tiré du code, jamais le code. */
 const RELAIS = /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.-]+|macros)\/s\/[\w-]{20,}\/exec$/;
-const poster = async (u, d) => { if (!RELAIS.test(u)) throw new Error('Adresse refusée'); const r = await fetch(u, { method: 'POST', body: JSON.stringify(d), signal: AbortSignal.timeout(20e3) }); return (await r.json()).ok === true; };
+const demanderRelais = async (u, d) => { if (!RELAIS.test(u)) throw new Error('Adresse refusée'); return (await fetch(u, { method: 'POST', body: JSON.stringify(d), signal: AbortSignal.timeout(20e3) })).json(); }, poster = async (u, d) => (await demanderRelais(u, d)).ok === true;
 const APPAREIL = [['iPhone', /iPhone/], ['iPad', /iPad/], ['Android', /Android/], ['Windows', /Windows/], ['Mac', /Mac/], ['Linux', /Linux/]].find(x => x[1].test(navigator.userAgent))?.[0] ?? '';
 async function prevenir(mdp) {
   if (!groupe()) return; if (mdp) await ecrire('aSignaler', await jeton(await deriverBrut(mdp, moi.sel)));
@@ -59,6 +59,20 @@ async function prevenir(mdp) {
   const r = await fetch(groupe() + '.relais.bin', { cache: 'no-store' }); if (r.status === 404) return oublier('aSignaler'); if (!r.ok) return;
   const u = new TextDecoder().decode(await ouvrirPour(moi.cle, new Uint8Array(await r.arrayBuffer()))); let a = await lire('appareil'); if (!a) await ecrire('appareil', a = crypto.randomUUID());
   if (await poster(u, { j, a, q: APPAREIL })) await oublier('aSignaler'); // sinon, nouvel essai à la prochaine ouverture
+}
+/* Présence : tant que l'application est ouverte, une personne invitée le signale toutes les 2 minutes. Le propriétaire lit l'heure du dernier signal. */
+let adresse = null;
+async function jeSuisLa() {
+  if (!groupe()) return; const de = `${groupe()} ${version?.date}`;
+  if (adresse?.de !== de) { const r = await fetch(groupe() + '.relais.bin', { cache: 'no-store' }); if (!r.ok && r.status !== 404) return; adresse = { de, u: r.ok ? new TextDecoder().decode(await ouvrirPour(moi.cle, new Uint8Array(await r.arrayBuffer()))) : '' }; }
+  if (adresse.u) await poster(adresse.u, { p: await jetonPresence(moi.cle) });
+}
+async function quiEstLa() {
+  proprio(); const l = await lireAcces(), u = signalDe(l)?.u; if (!u) return { inactif: true };
+  const garde = await lire('presents') ?? {}, connus = {}; // calculer un jeton est lent : on ne le fait qu'une fois par personne
+  for (const x of l) if (x.n) { const id = `${x.t}/${x.i ?? x.k}`; connus[id] = garde[id] ?? await jetonPresence(x.i === undefined ? await cleDe(Uint8Array.from(atob(x.k), c => c.charCodeAt(0))) : await deriver(await mdpPlace(moi.cle, x.t, x.i), moi.sel)); }
+  await ecrire('presents', connus); const r = await demanderRelais(u, { s: await secretRelais(), qui: Object.values(connus) }); if (!r.vus) return { vieux: r.ok === true };
+  return { vus: Object.fromEntries(l.filter(x => x.n).map(x => [x.n, r.vus[connus[`${x.t}/${x.i ?? x.k}`]] ?? null])) };
 }
 /** Donne au script les prénoms qu'il ne connaît pas encore. */
 const secretRelais = () => mdpPlace(moi.cle, 'signal', 0);
@@ -97,7 +111,7 @@ async function repondre(u, meth, corps) {
   }
   throw new Error('Route inconnue');
 }
-const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github', 'aSignaler', 'nommes', 'nom']) await oublier(k); };
+const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github', 'aSignaler', 'nommes', 'nom', 'presents']) await oublier(k); };
 const ACTIONS = {
   charger: async d => { try { const r = await charger(d.mdp); prevenir(d.mdp).catch(() => {}); return r; } catch (e) { if (e?.code === 'mdp' && !d.mdp && (await lire('cle'))?.f !== 'donnees') await vider(); throw e; } }, api: d => repondre(d.u, d.meth, d.corps),
   // Accès partagé retiré : l'application se ferme et efface ses données, même si elle était déjà ouverte.
@@ -134,11 +148,14 @@ const ACTIONS = {
     proprio(); let recu; try { recu = await lireListe(moi.cle, deTexte(d.code)); } catch { throw new Error('Code illisible. Copie-le en entier depuis ton autre appareil.'); }
     const l = fusionner([...await lireAcces(), ...recu]); await ecrireAcces(l); return l.filter(x => x.n).length;
   },
+  // Sans attendre la réponse de Google : le reste de l'application ne doit pas en dépendre.
+  present: async () => { jeSuisLa().catch(() => {}); },
   synchro: d => synchro(d.force), cleGithub: async d => {
     proprio(); const c = String(d.cle ?? '').trim(); if (!c) { await oublier('github'); return; }
     if (!/^(github_pat_|ghp_)\w{20,}$/.test(c)) throw new Error('Une clé GitHub commence par « github_pat_ ». Copie-la en entier.');
     await ecrire('github', await fermer(moi.cle, moi.sel, new TextEncoder().encode(c))); const r = await synchro(true, true); if (r.erreur) { await oublier('github'); throw new Error(r.erreur); }
   },
+  presence: () => quiEstLa(),
   script: async () => { proprio(); const r = await fetch('relais.txt'); if (!r.ok) throw new Error('Script introuvable. Réessaie en ligne.'); return (await r.text()).replace('__SECRET__', await secretRelais()); },
   signal: async d => {
     const l = await lireAcces(), u = String(d.u ?? '').trim();
@@ -153,4 +170,4 @@ const ACTIONS = {
   exporter: async () => JSON.stringify((await lireAcces()).filter(x => x.k || x.x !== undefined).map(({ t, k, x }) => ({ t, k, x }))),
 };
 let suite = Promise.resolve();
-onmessage = ({ data: d }) => { const f = () => ACTIONS[d.t](d).then(r => postMessage({ n: d.n, r }), e => postMessage({ n: d.n, e: e.message || 'Erreur', code: e.code })); if (d.t === 'api') suite.then(f); else suite = suite.then(f); };
+onmessage = ({ data: d }) => { const f = () => ACTIONS[d.t](d).then(r => postMessage({ n: d.n, r }), e => postMessage({ n: d.n, e: e.message || 'Erreur', code: e.code })); if (d.t === 'api' || d.t === 'presence') suite.then(f); else suite = suite.then(f); };
