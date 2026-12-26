@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1581;
+export const taille = 1601;
 export default {
   0: "監視と対応",
   1: "通知をオンにする",
@@ -420,4 +420,8 @@ export default {
   1577: "国不明",
   1579: "約 1 時間",
   1580: "新着なし",
+  1581: "オンライン",
+  1582: "オフライン",
+  1583: "まだ確認なし",
+  1584: "招待した人は、あなたがオンラインかどうかを見ることができます",
 };

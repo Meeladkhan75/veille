@@ -56,6 +56,9 @@ const dernier = t => l => l.filter(x => x.t === t && x.d).sort((a, b) => (a.d < 
 export const signalDe = dernier('signal'), parcDe = dernier('parc');
 /** Ce qu'une personne invitée montre au relais pour prouver qu'elle a son code, sans le révéler. */
 export const jeton = async brut => Array.from(new Uint8Array(await C.digest('SHA-256', joindre(T.encode('connexion '), brut))).slice(0, 20), o => o.toString(16).padStart(2, '0')).join('');
+/** Même idée pour dire « je suis là », mais calculé avec la clé déjà gardée dans l'appareil : personne n'a à retaper son code. */
+export const jetonPresence = async cle => { const h = async x => new Uint8Array(await C.digest('SHA-256', x)), iv = (await h(T.encode('presence'))).slice(0, 12); return Array.from((await h(await C.encrypt({ name: 'AES-GCM', iv }, cle, new Uint8Array(32)))).slice(0, 20), o => o.toString(16).padStart(2, '0')).join(''); };
+export const cleDe = brut => C.importKey('raw', brut, 'AES-GCM', false, ['encrypt', 'decrypt']);
 export function fusionner(tout) {
   const signal = signalDe(tout), parc = parcDe(tout); tout = tout.filter(x => x.t !== 'signal' && x.t !== 'parc');
   const mort = new Map(tout.filter(x => !x.n).map(x => [`${x.t}/${x.x ?? x.m}`, x.x === undefined ? { t: x.t, m: x.m } : { t: x.t, x: x.x }])), vif = new Map(), noms = new Set(), sansNo = n => n.replace(/ \(\d+\)$/, '');
