@@ -100,7 +100,7 @@ async function synchroniser(force, seul) {
 }
 async function repondre(u, meth, corps) {
   if (meth === 'GET' && memo.has(u)) return memo.get(u);
-  if (groupe() && /^(sources|cles)(\/|$)/.test(u)) { if (u === 'cles') return {}; if (!(moi.f === 'analyste' && meth === 'GET')) proprio(); }
+  if (groupe() && /^(sources|cles)(\/|$)/.test(u)) { if (u === 'cles') return {}; if (meth !== 'GET') proprio(); }
   if (u === 'parc' && meth !== 'GET') proprio();
   if (groupe() && meth !== 'GET' && /^(alertes|incidents)(\/|$)/.test(u)) proprio();
   const url = new URL('/api/' + u, 'http://local');
@@ -115,7 +115,7 @@ async function repondre(u, meth, corps) {
 const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github', 'aSignaler', 'nommes', 'nom', 'presents']) await oublier(k); };
 const ACTIONS = {
   droits: async () => { proprio(); return rolesDe(await lireAcces())?.r ?? version?.roles ?? {}; },
-  reglerDroits: async d => { proprio(); const V = ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation'], P = { amis: [...V, 'soc'], equipe: [...V, 'parc', 'soc'], analyste: [...V, 'parc', 'sources', 'soc'] }, r = {}; for (const role of ['amis', 'equipe', 'analyste']) r[role] = (Array.isArray(d.r?.[role]) ? d.r[role] : []).filter(x => P[role].includes(x)); await ecrireAcces(fusionner([...await lireAcces(), { t: 'roles', r, d: new Date().toISOString() }])); synchro(true); return {}; },
+  reglerDroits: async d => { proprio(); const V = ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation'], P = { amis: [...V, 'sources', 'soc'], equipe: [...V, 'parc', 'sources', 'soc'], analyste: [...V, 'parc', 'sources', 'soc'] }, r = {}; for (const role of ['amis', 'equipe', 'analyste']) r[role] = (Array.isArray(d.r?.[role]) ? d.r[role] : []).filter(x => P[role].includes(x)); await ecrireAcces(fusionner([...await lireAcces(), { t: 'roles', r, d: new Date().toISOString() }])); synchro(true); return {}; },
   charger: async d => { try { const r = await charger(d.mdp); prevenir(d.mdp).catch(() => {}); return r; } catch (e) { if (e?.code === 'mdp' && !d.mdp && (await lire('cle'))?.f !== 'donnees') await vider(); throw e; } }, api: d => repondre(d.u, d.meth, d.corps),
   // Accès partagé retiré : l'application se ferme et efface ses données, même si elle était déjà ouverte.
   maj: async () => {
