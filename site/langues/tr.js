@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1601;
+export const taille = 1603;
 export default {
   0: "İzleme ve müdahale",
   1: "Bildirimleri aç",
@@ -434,4 +434,6 @@ export default {
   1582: "Çevrimdışı",
   1583: "henüz görülmedi",
   1584: "Seni davet eden kişi çevrimiçi olduğunu görür",
+  1601: "Analist",
+  1602: "Analist, kaynakları da görür",
 };

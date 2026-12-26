@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1601;
+export const taille = 1603;
 export default {
   0: "الرصد والاستجابة",
   1: "تفعيل الإشعارات",
@@ -377,4 +377,6 @@ export default {
   1582: "غير متصل",
   1583: "لم يظهر بعد",
   1584: "الشخص الذي دعاك يرى متى تكون متصلاً",
+  1601: "محلل",
+  1602: "محلل، يرى المصادر أيضًا",
 };

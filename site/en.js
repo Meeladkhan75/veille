@@ -1601,4 +1601,6 @@ export default [
   ["C’est activé","It is on"],
   ["Google utilise encore l’ancien script. Vérifie que tu as choisi « Nouvelle version ».","Google still uses the old script. Check that you chose “New version”."],
   ["Google n’a pas répondu. Réessaie dans une minute.","Google did not answer. Try again in a minute."],
+  ["Analyste","Analyst"],
+  ["Analyste, voit aussi les sources","Analyst, also sees the sources"],
 ];

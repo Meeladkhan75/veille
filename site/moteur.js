@@ -12,7 +12,7 @@ const memes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const refus = (m, code) => Object.assign(new Error(m), { code });
 let sql, m, R, version, moi = null, memo = new Map();
 /** Le début du mot de passe dit quel paquet ouvrir. Sans préfixe : le propriétaire. */
-const fichierDe = mdp => /^\s*(amis|equipe)-/.exec(mdp)?.[1] ?? 'donnees', groupe = () => (moi?.f === 'donnees' ? '' : moi?.f), etat = () => ({ ...version, groupe: groupe(), nom });
+const fichierDe = mdp => /^\s*(amis|equipe|analyste)-/.exec(mdp)?.[1] ?? 'donnees', groupe = () => (moi?.f === 'donnees' ? '' : moi?.f), etat = () => ({ ...version, groupe: groupe(), nom });
 let nom = '';
 /** Le prénom de la personne invitée, fermé avec sa propre clé. Hors ligne, on garde le dernier connu. */
 async function lirePrenom(neuf) {
@@ -100,7 +100,7 @@ async function synchroniser(force, seul) {
 }
 async function repondre(u, meth, corps) {
   if (meth === 'GET' && memo.has(u)) return memo.get(u);
-  if (groupe() && /^(sources|cles)(\/|$)/.test(u)) { if (u === 'cles') return {}; proprio(); }
+  if (groupe() && /^(sources|cles)(\/|$)/.test(u)) { if (u === 'cles') return {}; if (!(moi.f === 'analyste' && meth === 'GET')) proprio(); }
   if (u === 'parc' && meth !== 'GET') proprio();
   const url = new URL('/api/' + u, 'http://local');
   for (const [me, re, f] of R) {
@@ -126,7 +126,7 @@ const ACTIONS = {
   code: async d => { const x = (await lireAcces()).find(y => y.n === d.nom); if (x?.i === undefined) throw new Error('Le code de cet accès ne peut pas être retrouvé.'); return mdpPlace(moi.cle, x.t, x.i); },
   // Liste : { n, t, i } une place attribuée, { t, x } une place fermée pour toujours, { n, t, k } un tout premier accès.
   ajouter: async d => {
-    const l = await lireAcces(), n = String(d.nom ?? '').trim().slice(0, 40), t = d.type === 'equipe' ? 'equipe' : 'amis'; if (!n) throw new Error('Écris d’abord un prénom.');
+    const l = await lireAcces(), n = String(d.nom ?? '').trim().slice(0, 40), t = ['equipe', 'analyste'].includes(d.type) ? d.type : 'amis'; if (!n) throw new Error('Écris d’abord un prénom.');
     if (l.some(x => x.n?.toLowerCase() === n.toLowerCase())) throw new Error('Ce prénom est déjà dans la liste.');
     const pris = new Set(l.filter(x => x.t === t).map(x => x.i ?? x.x)), libres = Array.from({ length: PLACES }, (_, i) => i).filter(i => !pris.has(i)); if (!libres.length) throw new Error('Toutes les places sont prises.');
     const i = libres[crypto.getRandomValues(new Uint32Array(1))[0] % libres.length]; l.push({ n, t, i, d: new Date().toISOString() }); await ecrireAcces(l); return mdpPlace(moi.cle, t, i);

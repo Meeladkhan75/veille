@@ -9,7 +9,7 @@ const demander = (t, x = {}) => new Promise((ok, ko) => { attente.set(++n, [ok, 
 w.onerror = e => { for (const a of attente.values()) a[1](new Error('Le moteur n’a pas démarré. Il faut iOS 16.4 ou plus.')); attente.clear(); e.preventDefault(); };
 let version = null; export const flux = new EventTarget();
 /** Qui est connecté, en bas du menu : Admin pour le propriétaire, prénom et type d'accès pour les autres. */
-const presenter = () => { const q = $('#qui'), g = { amis: 'Ami', equipe: 'Collègue' }[version.groupe]; q.textContent = !g ? 'Admin' : version.nom ? `${version.nom} · ${g}` : g; q.dataset.g = version.groupe || 'admin'; q.hidden = false; const s = !!g && !!version.signal; if (s && !$('#suivi')) q.insertAdjacentHTML('afterend', '<small id="suivi" class="muted">La personne qui t’a invité voit quand tu es en ligne</small>'); else if (!s) $('#suivi')?.remove(); };
+const presenter = () => { const q = $('#qui'), g = { amis: 'Ami', equipe: 'Collègue', analyste: 'Analyste' }[version.groupe]; q.textContent = !g ? 'Admin' : version.nom ? `${version.nom} · ${g}` : g; q.dataset.g = version.groupe || 'admin'; q.hidden = false; const s = !!g && !!version.signal; if (s && !$('#suivi')) q.insertAdjacentHTML('afterend', '<small id="suivi" class="muted">La personne qui t’a invité voit quand tu es en ligne</small>'); else if (!s) $('#suivi')?.remove(); };
 /** Une personne invitée signale sa présence, seulement quand l'application est à l'écran. */
 const present = () => { if (version?.groupe && version.signal && !document.hidden) demander('present').catch(() => {}); };
 const installee = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, iOS = /iPhone|iPad/.test(navigator.userAgent);
@@ -51,7 +51,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '663e4609d0'; let nouvelle = false;
+const VERSION = '62316745c6'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -72,7 +72,7 @@ const quiEstLa = async () => { if (demande || document.hidden || !$('[data-la]')
 setInterval(quiEstLa, 60e3); document.addEventListener('visibilitychange', quiEstLa);
 /** Partage : visible du propriétaire seulement. Le code d'une personne se revoit à la demande, et se masque en quittant la page. */
 addEventListener('hashchange', () => { montre = null; });
-let cree = null, montre = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mon parc', equipe: 'Collègue, voit mon parc' };
+let cree = null, montre = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mon parc', equipe: 'Collègue, voit mon parc', analyste: 'Analyste, voit aussi les sources' };
 const partage = async () => {
   const y = await demander('synchro').catch(() => ({})), l = await demander('acces'), [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1]; finir(y); balayer();
   const libre = 'width:auto;flex:1 1 180px', options = `<details style="margin-top:14px"><summary class="muted">Options</summary>

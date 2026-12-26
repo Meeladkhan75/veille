@@ -73,7 +73,7 @@ if (acces) {
   rmSync('site/liste.bin', { force: true }); if (existsSync('acces.bin')) writeFileSync('site/liste.bin', readFileSync('acces.bin'));
   const b = o => Buffer.from(o).toString('base64'), retires = new Set(l.filter(x => x.m).map(x => `${x.t}/${x.m}`)); acces = [...acces.filter(a => !a.k || !retires.has(`${a.t}/${b(a.k)}`)), ...l.filter(x => x.x !== undefined)];
 }
-for (const [t, contenu] of [['equipe', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
+for (const [t, contenu] of [['equipe', () => mini], ['analyste', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
   rmSync(`site/${t}.bin`, { force: true }); rmSync(`site/${t}.relais.bin`, { force: true }); rmSync(`site/${t}.noms.bin`, { force: true }); if (!acces) continue; const siens = acces.filter(a => a.t === t), ferme = new Set(siens.map(a => a.x)), nomDe = new Map(l.filter(x => x.n && x.t === t).map(x => [x.i ?? x.k, x.n]));
   const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), gens = [...siens.filter(a => a.k?.length === 32).slice(0, 100).map(a => ({ cle: a.k, nom: nomDe.get(Buffer.from(a.k).toString('base64')) })), ...await Promise.all(places.map(async i => ({ cle: await deriverBrut(await mdpPlace(cle, t, i), sel), nom: nomDe.get(i) })))], cles = gens.map(x => x.cle);
   writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));

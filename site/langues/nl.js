@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1601;
+export const taille = 1603;
 export default {
   0: "Bewaking en reactie",
   1: "Meldingen inschakelen",
@@ -541,4 +541,6 @@ export default {
   1582: "Offline",
   1583: "nog niet gezien",
   1584: "De persoon die je heeft uitgenodigd, ziet wanneer je online bent",
+  1601: "Analist",
+  1602: "Analist, ziet ook de bronnen",
 };
