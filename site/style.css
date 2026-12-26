@@ -172,6 +172,7 @@ aside .foot .chip[hidden]{display:none!important}
 .mobile aside .foot{flex:none;padding-bottom:14px}.mobile aside .foot .chip{display:inline-block;margin-right:8px}
 .mobile #today{display:block}
 #qui{--c:var(--cyan);display:inline-block;margin:10px 8px 0 0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;cursor:default;font-size:12.5px;font-weight:700;color:var(--c);border-color:var(--c)}#qui[data-g=admin]{--c:var(--amber)}#qui[data-g=amis]{--c:var(--vio)}#qui[data-g=analyste]{--c:var(--mint)}
+.rl{margin-top:12px}.rl>b{font-size:13px}.rl .cols{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:6px}
 #verrouiller{margin-top:10px;font-size:12.5px}
 .verrou .langue{width:auto;margin:14px auto 0}:is([lang=ar],[lang=fa],[lang=ur]) :is(h1,h2,h3,p,li,td,th,a,span,button,label){unicode-bidi:plaintext}
 /* présence des personnes invitées */

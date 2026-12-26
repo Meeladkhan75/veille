@@ -1603,4 +1603,8 @@ export default [
   ["Google n’a pas répondu. Réessaie dans une minute.","Google did not answer. Try again in a minute."],
   ["Analyste","Analyst"],
   ["Analyste, voit aussi les sources","Analyst, also sees the sources"],
+  ["Rôles","Roles"],
+  ["Coche ce que chaque rôle peut voir. Toi (Admin) vois tout.","Tick what each role can see. You (Admin) see everything."],
+  ["Enregistrer les rôles","Save roles"],
+  ["Rôles enregistrés. Ils s’appliquent après la prochaine mise à jour.","Roles saved. They apply after the next update."],
 ];

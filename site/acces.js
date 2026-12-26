@@ -34,6 +34,7 @@ const balayer = () => { if (retires.every(frais)) return false; noter(retires.fi
 const signaler = l => { for (const quoi of l) flux.dispatchEvent(new MessageEvent('maj', { data: JSON.stringify({ quoi }) })); };
 export const api = async (u, o = {}) => { await pret; if (o.corps === undefined) return demander('api', { u, meth: 'GET' }); const r = await demander('api', { u, meth: o.m ?? 'POST', corps: JSON.stringify(o.corps) }); if (!/^(ioc|lu)(\/|$)/.test(u)) signaler(['cve', 'alerte', 'incident']); return r; };
 export const datee = () => version?.date;
+export const droitsDe = () => version?.roles || {};
 async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (r?.ferme) { location.reload(); return; } if (!r?.change) return; version = r.version; presenter(); signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); if (retires.some(x => !x.fait)) demander('synchro').then(finir).catch(() => {}); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 60e3);
 
@@ -51,7 +52,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '62316745c6'; let nouvelle = false;
+const VERSION = '89f0f634df'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -73,6 +74,10 @@ setInterval(quiEstLa, 60e3); document.addEventListener('visibilitychange', quiEs
 /** Partage : visible du propriétaire seulement. Le code d'une personne se revoit à la demande, et se masque en quittant la page. */
 addEventListener('hashchange', () => { montre = null; });
 let cree = null, montre = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mon parc', equipe: 'Collègue, voit mon parc', analyste: 'Analyste, voit aussi les sources' };
+const PAGES_ROLE = { accueil: 'Vue d’ensemble', cve: 'Failles et CVE', bulletins: 'Bulletins éditeurs', actus: 'Attaques et actualités', darkweb: 'Dark web', outils: 'Nouveautés outils', systemes: 'Systèmes', formation: 'S’entraîner', parc: 'Mon parc', sources: 'Sources' };
+const ROLES_DEF = { amis: ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation'], equipe: ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation', 'parc'], analyste: ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation', 'parc', 'sources'] };
+const NOMROLE = { amis: 'Ami', equipe: 'Collègue', analyste: 'Analyste' };
+const rolesSection = async () => { const cfg = await demander('droits').catch(() => ({})); return `<div class="pn mb" id="roles"><h2>Rôles</h2><div class="muted">Coche ce que chaque rôle peut voir. Toi (Admin) vois tout.</div>${Object.keys(ROLES_DEF).map(role => `<div class="rl"><b>${NOMROLE[role]}</b><div class="cols">${ROLES_DEF[role].map(k => { const bloque = k === 'accueil', coche = bloque || !(cfg[role] || []).includes(k); return `<label class="ch"><input type="checkbox" data-role="${role}" data-page="${k}"${coche ? ' checked' : ''}${bloque ? ' disabled' : ''}><span>${PAGES_ROLE[k]}</span></label>`; }).join('')}</div></div>`).join('')}<div class="muted" style="margin-top:10px">Chaque changement s’applique tout de suite. Les invités le voient à la prochaine mise à jour.</div></div>`; };
 const partage = async () => {
   const y = await demander('synchro').catch(() => ({})), l = await demander('acces'), [compte] = location.hostname.split('.'), depot = location.pathname.split('/')[1]; finir(y); balayer();
   const libre = 'width:auto;flex:1 1 180px', options = `<details style="margin-top:14px"><summary class="muted">Options</summary>
@@ -96,7 +101,7 @@ const partage = async () => {
 export const panneau = async () => {
   await pret; const G = flux.groupe;
   const a = await (await sw)?.pushManager?.getSubscription().catch(() => null);
-  return `${G ? '' : await partage()}${G === 'amis' ? '' : `<div class="pn mb"><h2>Notifications sur ce téléphone</h2><div class="muted">Nouvelle P1 sur ton parc, alerte CERT-FR, fin de support proche</div>${a ? `<div class="note" style="--c:var(--mint)"><b>Notifications autorisées sur ce téléphone.</b><br>Si tu les reçois déjà, tu n’as rien à faire. Sinon, copie le code et ${G ? 'envoie-le à la personne qui t’a donné l’accès' : 'colle-le dans GitHub, dans le secret <b>ABONNEMENT</b>, un code par ligne'}.</div><button class="btn" data-m="copier">Copier le code</button>` : iOS && !installee ? '<div class="note">Ajoute d’abord l’application à l’écran d’accueil, puis ouvre-la depuis son icône.</div>' : `<button class="btn hot" data-m="activer">Activer les notifications</button>`}</div>`}
+  return `${G ? '' : await partage()}${G ? '' : await rolesSection()}${G === 'amis' ? '' : `<div class="pn mb"><h2>Notifications sur ce téléphone</h2><div class="muted">Nouvelle P1 sur ton parc, alerte CERT-FR, fin de support proche</div>${a ? `<div class="note" style="--c:var(--mint)"><b>Notifications autorisées sur ce téléphone.</b><br>Si tu les reçois déjà, tu n’as rien à faire. Sinon, copie le code et ${G ? 'envoie-le à la personne qui t’a donné l’accès' : 'colle-le dans GitHub, dans le secret <b>ABONNEMENT</b>, un code par ligne'}.</div><button class="btn" data-m="copier">Copier le code</button>` : iOS && !installee ? '<div class="note">Ajoute d’abord l’application à l’écran d’accueil, puis ouvre-la depuis son icône.</div>' : `<button class="btn hot" data-m="activer">Activer les notifications</button>`}</div>`}
   <div class="pn mb"><h2>Verrouiller</h2><div class="muted">Efface les données et le mot de passe de ce téléphone. Ton suivi est gardé</div><button class="btn" data-m="oublier">Verrouiller ce téléphone</button></div>`;
 };
 // Safari n'accepte la copie que pendant le geste : on lui donne le texte sous forme de promesse.
@@ -118,6 +123,7 @@ export async function action(k, dire) {
   if (k === 'signal') { const u = $('#pa-relais').value; if (!u.trim()) return dire('Colle d’abord le lien de l’application Web.', '--alert'); await demander('signal', { u }); $('#pa-relais').value = ''; await auto(); dire('C’est activé. Un e-mail d’essai arrive', '--mint'); return true; }
   if (k === 'sans-signal') { await demander('signal', { u: '' }); await auto(); dire('Tu ne seras plus prévenu', '--mint'); return true; }
   if (k === 'exporter') { await copierTexte(demander('exporter')); return dire('Liste copiée. Colle-la dans le secret ACCES sur GitHub', '--mint'); }
+  if (k === 'droits') { const r = { amis: [], equipe: [], analyste: [] }; document.querySelectorAll('#roles input[data-role]').forEach(i => { if (!i.checked) r[i.dataset.role].push(i.dataset.page); }); await demander('reglerDroits', { r }); return dire('Rôle mis à jour. Les invités l’auront à la prochaine mise à jour.', '--mint'); }
   if (k === 'applique') { retrait(false); return true; }
   if (k === 'oublier') { await demander('oublier'); noter([]); location.reload(); return; }
   const r = await sw; if (!r?.pushManager) return dire('Ce navigateur ne gère pas les notifications.', '--alert');

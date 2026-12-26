@@ -3,7 +3,7 @@ import { choixLangue, tr } from './langue.js';
 import { $, esc, nb, jr, vide } from './base.js';
 import { pn, barres, cols, empile, jauge, anneau, chaleur, aire, risques, pastille, classement, frise, voyants, matrice, progres } from './graphes.js';
 import { entree, dechiffrer, confettis } from './effets.js';
-import { api as demander, flux, MOBILE, datee, panneau, action } from './acces.js';
+import { api as demander, flux, MOBILE, datee, droitsDe, panneau, action } from './acces.js';
 /** Pays choisi en haut de l'écran : joint à chaque demande de lecture. Vide : le monde entier. */
 let ZONE = (z => (/^[A-Z]{2}$/.test(z ?? '') ? z : ''))(localStorage.getItem('pays'));
 const api = (u, o) => demander(ZONE && !o ? `${u}${u.includes('?') ? '&' : '?'}zone=${ZONE}` : u, o);
@@ -39,7 +39,7 @@ const pager = r => r.total > r.taille ? `<div class="pg"><button class="btn" dat
 
 /* ---------- état et routeur ---------- */
 /** Pages fermées aux personnes invitées. Un ami n'a pas de parc : tout ce qui en parle est retiré de ses pages. */
-const ami = () => flux.groupe === 'amis', analyste = () => flux.groupe === 'analyste', fermee = k => !!flux.groupe && (['ioc', 'brief'].includes(k) || k === 'sources' && !analyste()) || ami() && k === 'parc';
+const ami = () => flux.groupe === 'amis', analyste = () => flux.groupe === 'analyste', fermee = k => k !== 'accueil' && ((!!flux.groupe && (['ioc', 'brief'].includes(k) || k === 'sources' && !analyste())) || (ami() && k === 'parc') || (!!flux.groupe && (droitsDe()[flux.groupe] || []).includes(k)));
 const route = () => { const [v, q] = location.hash.slice(1).split('?'); const p = new URLSearchParams(q || ''); if (ZONE) p.delete('pays'); return VUES[v] && !fermee(v) ? { v, p } : { v: 'accueil', p: VUES[v] ? new URLSearchParams() : p }; };
 const majUrl = (ch) => { const { v, p } = route(); for (const [k, x] of Object.entries(ch)) x === '' || x == null || x === false ? p.delete(k) : p.set(k, x); if (!('page' in ch)) p.delete('page'); versListe = true; location.hash = `${v}?${p}`; };
 const chip = (p, k, val, t) => `<button class="chip" data-f="${k}" data-v="${val}" aria-pressed="${p.get(k) === val}">${t}</button>`;
@@ -430,6 +430,7 @@ document.addEventListener('change', async e => {
   try {
     if (t.dataset.s) majUrl({ [t.dataset.s]: t.value });
     else if (t.id === 'socplein') { localStorage.setItem('soc', t.checked ? 'oui' : 'non'); menu(); rendre(true); compteurs(); }
+    else if (t.dataset.role) { await action('droits', (m, c) => toast(m, '', c)); }
     else if (t.dataset.i) { await api('incidents/' + courant.i.id, { m: 'PATCH', corps: { [t.dataset.i]: t.value } }); if (t.matches('select')) ficheInc(courant.i.id, D.scrollTop); else courant.i[t.dataset.i] = t.value; }
     else if (t.dataset.et) { await api('incidents/' + courant.i.id, { m: 'PATCH', corps: { etape: { cle: t.dataset.et, fait: t.checked, texte: t.nextElementSibling.textContent } } }); ficheInc(courant.i.id, D.scrollTop); }
     else if (t.id === 'csv' && t.files[0]) { const f = t.files[0], r = await api('alertes/import', { corps: { csv: await f.text(), origine: f.name.replace(/\.\w+$/, '') } }); toast(`${r.ajoutees} alerte(s) ajoutée(s)`, r.doublons ? `${r.doublons} déjà connue(s) ou sans titre` : ''); rendre(true); }

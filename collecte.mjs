@@ -1,7 +1,7 @@
 // Lancé par GitHub toutes les heures environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, signalDe } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, rolesDe, signalDe } from './coffre.mjs';
 import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
@@ -14,7 +14,7 @@ mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); 
 // 0. Liste envoyée par l'application : accès, et produits suivis s'ils ont été changés dans « Mon parc ».
 let connue = [], recue = []; try { if (existsSync('acces.bin')) connue = fusionner(await lireListe(cle, new Uint8Array(readFileSync('acces.bin')))); } catch { console.log('Liste des accès illisible : le mot de passe du propriétaire a changé.'); }
 if (process.env.LISTE?.trim()) try { recue = await lireListe(cle, deTexte(process.env.LISTE)); console.log('Liste des accès reçue.'); } catch { console.log('Liste reçue illisible : ignorée.'); }
-const l = fusionner([...connue, ...recue]); if (parcDe(l)) secret.parc = parcDe(l).l;
+const l = fusionner([...connue, ...recue]); if (parcDe(l)) secret.parc = parcDe(l).l; const droits = rolesDe(l)?.r;
 
 // 1. État du passage précédent.
 if (existsSync(ETAT)) { try { writeFileSync(BASE, await ouvrirCoffre(cle, new Uint8Array(readFileSync(ETAT)))); } catch { console.log('État précédent illisible : on repart de zéro.'); rmSync(BASE, { force: true }); } }
@@ -80,7 +80,7 @@ for (const [t, contenu] of [['equipe', () => mini], ['analyste', () => mini], ['
   writeFileSync(`site/${t}.noms.bin`, await fermerNoms(gens)); // le prénom de chacun, lisible de lui seul
   if (relais) writeFileSync(`site/${t}.relais.bin`, await fermerPour(cles, sel, new TextEncoder().encode(relais))); // l'adresse où signaler une première connexion, lisible des seuls invités
 }
-writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique, ...(relais && { signal: true }) }));
+writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique, ...(relais && { signal: true }), ...(droits && { roles: droits }) }));
 m.db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE; VACUUM'); m.db.close(); writeFileSync(ETAT, await fermer(cle, sel, readFileSync(BASE)));
 for (const f of [BASE, MINI, AMIS]) rmSync(f, { force: true });
 console.log(`Données : ${(paquet.length / 1e6).toFixed(1)} Mo.`);

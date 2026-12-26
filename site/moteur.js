@@ -2,7 +2,7 @@
 import './dates.js';
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
-import { cleDe, deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, jetonPresence, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, parcDe, PLACES, selDe, signalDe } from './coffre.mjs';
+import { cleDe, deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, jetonPresence, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, parcDe, PLACES, rolesDe, selDe, signalDe } from './coffre.mjs';
 
 const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
@@ -113,6 +113,8 @@ async function repondre(u, meth, corps) {
 }
 const vider = async () => { for (const k of ['cle', 'paquet', 'paquetDe', 'version', 'github', 'aSignaler', 'nommes', 'nom', 'presents']) await oublier(k); };
 const ACTIONS = {
+  droits: async () => { proprio(); return rolesDe(await lireAcces())?.r ?? version?.roles ?? {}; },
+  reglerDroits: async d => { proprio(); const ok = ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation', 'parc', 'sources'], r = {}; for (const role of ['amis', 'equipe', 'analyste']) r[role] = (Array.isArray(d.r?.[role]) ? d.r[role] : []).filter(x => ok.includes(x)); await ecrireAcces(fusionner([...await lireAcces(), { t: 'roles', r, d: new Date().toISOString() }])); synchro(true); return {}; },
   charger: async d => { try { const r = await charger(d.mdp); prevenir(d.mdp).catch(() => {}); return r; } catch (e) { if (e?.code === 'mdp' && !d.mdp && (await lire('cle'))?.f !== 'donnees') await vider(); throw e; } }, api: d => repondre(d.u, d.meth, d.corps),
   // Accès partagé retiré : l'application se ferme et efface ses données, même si elle était déjà ouverte.
   maj: async () => {
