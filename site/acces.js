@@ -35,6 +35,8 @@ const signaler = l => { for (const quoi of l) flux.dispatchEvent(new MessageEven
 export const api = async (u, o = {}) => { await pret; if (o.corps === undefined) return demander('api', { u, meth: 'GET' }); const r = await demander('api', { u, meth: o.m ?? 'POST', corps: JSON.stringify(o.corps) }); if (!/^(ioc|lu)(\/|$)/.test(u)) signaler(['cve', 'alerte', 'incident']); return r; };
 export const datee = () => version?.date;
 export const droitsDe = () => version?.roles || {};
+export const mesDroitsDe = () => version?.mesDroits ?? null;
+export const reglerDroitsPerso = (c, r) => demander('reglerDroitsPerso', { c, r });
 async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (r?.ferme) { location.reload(); return; } if (!r?.change) return; version = r.version; presenter(); signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); if (retires.some(x => !x.fait)) demander('synchro').then(finir).catch(() => {}); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 60e3);
 
@@ -52,7 +54,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = 'b2f9b47aca'; let nouvelle = false;
+const VERSION = '35786cae63'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -96,7 +98,7 @@ const partage = async () => {
   return `<div class="pn mb"><h2>Partager l’application</h2>
   <div class="tools" style="margin-top:12px"><input type="text" id="pa-nom" placeholder="Prénom" aria-label="Prénom" maxlength="40" autocomplete="off" style="${libre}"><select id="pa-type" aria-label="Type d’accès" style="width:auto">${Object.entries(TYPES).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="btn hot" data-m="ajouter">Inviter</button></div>
   ${cree ? `<div class="note" style="--c:var(--mint)"><b>Code de ${esc(cree.nom)}</b>, à lui envoyer maintenant :<br><span class="mono" style="overflow-wrap:anywhere;user-select:all">${esc(cree.mdp)}</span><br><button class="btn" data-m="copier-mdp" style="margin-top:8px">Copier le code</button></div>` : ''}
-  ${l.map(x => `<div class="ft" style="padding:8px 0"><b>${esc(x.n)}</b><span class="muted">${TYPES[x.t].split(',')[0]}</span><span class="la" data-la="${esc(x.n)}" hidden></span>${x.code ? `<button class="btn" data-m="code:${esc(x.n)}">${montre?.nom === x.n ? 'Masquer' : 'Voir le code'}</button>` : '<span class="muted">Ancien accès, code non retrouvable</span>'}<button class="btn" data-m="retirer:${esc(x.n)}">Retirer</button></div>${montre?.nom === x.n ? `<div class="note" style="--c:var(--mint)"><span class="mono" style="overflow-wrap:anywhere;user-select:all">${esc(montre.mdp)}</span><br><button class="btn" data-m="copier-code" style="margin-top:8px">Copier le code</button></div>` : ''}`).join('') || '<div class="muted" style="margin-top:12px">Personne dans la liste.</div>'}
+  ${l.map(x => `<div class="ft" style="padding:8px 0"><b>${esc(x.n)}</b><span class="muted">${TYPES[x.t].split(',')[0]}</span><span class="la" data-la="${esc(x.n)}" hidden></span>${x.code ? `<button class="btn" data-m="code:${esc(x.n)}">${montre?.nom === x.n ? 'Masquer' : 'Voir le code'}</button>` : '<span class="muted">Ancien accès, code non retrouvable</span>'}<button class="btn" data-m="retirer:${esc(x.n)}">Retirer</button></div><details class="pn" style="margin:4px 0 2px;padding:8px 12px"><summary class="muted">Droits de ${esc(x.n)}</summary><div class="cols" style="margin-top:8px">${POSSIBLE[x.t].map(k => { const eff = x.r ?? (droitsDe()[x.t] ?? DEFAUT[x.t]), bloque = k === 'accueil', coche = bloque || eff.includes(k); return `<label class="ch"><input type="checkbox" data-pers="${esc(x.c)}" data-page="${k}"${coche ? ' checked' : ''}${bloque ? ' disabled' : ''}><span>${PAGES_ROLE[k]}</span></label>`; }).join('')}</div><div class="muted" style="margin-top:6px">Décoche pour retirer un accès à cette personne seulement.</div>${x.r ? `<button class="btn" data-m="droits-reset:${esc(x.c)}" style="margin-top:8px">Remettre les droits du rôle</button>` : ''}</details>${montre?.nom === x.n ? `<div class="note" style="--c:var(--mint)"><span class="mono" style="overflow-wrap:anywhere;user-select:all">${esc(montre.mdp)}</span><br><button class="btn" data-m="copier-code" style="margin-top:8px">Copier le code</button></div>` : ''}`).join('') || '<div class="muted" style="margin-top:12px">Personne dans la liste.</div>'}
   ${retires.map(x => `<div class="note" style="--c:var(${x.fait ? '--mint' : '--amber'})">${x.fait ? `<b>✓ ${esc(x.n)} n’a plus accès</b>, depuis ${new Date(x.fait).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ')}.` : y.cle && !y.erreur ? `<b>⏳ Retrait de ${esc(x.n)} en cours.</b> Son accès se coupe dans 2 minutes environ.` : `<b>${esc(x.n)} a encore accès.</b> Le retrait n’est pas encore parti sur GitHub.`}</div>`).join('')}
   ${vieux}${etat}${prevenu}${options}</div>`;
 };
@@ -119,6 +121,7 @@ export async function action(k, dire) {
   if (k === 'copier-mdp') { await navigator.clipboard.writeText(cree.mdp); return dire('Code copié', '--mint'); }
   if (k.startsWith('code:')) { const nom = k.slice(5); montre = montre?.nom === nom ? null : { nom, mdp: await demander('code', { nom }) }; if (cree?.nom === nom) cree = null; return true; }
   if (k === 'copier-code') { await navigator.clipboard.writeText(montre.mdp); return dire('Code copié', '--mint'); }
+  if (k.startsWith('droits-reset:')) { await demander('reglerDroitsPerso', { c: k.slice(13), r: null }); return dire('Droits remis à ceux du rôle.', '--mint'); }
   if (k.startsWith('retirer:')) { const nom = k.slice(8); if (!confirm(`Retirer l’accès de ${nom} ?`)) return; await demander('retirer', { nom }); noter([...retires.filter(x => x.n !== nom), { n: nom, d: Date.now() }]); dire(`Retrait de ${nom} demandé`, '--mint'); if (cree?.nom === nom) cree = null; if (montre?.nom === nom) montre = null; retrait(true); await auto(); return true; }
   if (k === 'presence') { la = await demander('presence').catch(() => { throw new Error('Google n’a pas répondu. Réessaie dans une minute.'); }); peindre(); return la.vus ? dire('C’est activé', '--mint') : dire('Google utilise encore l’ancien script. Vérifie que tu as choisi « Nouvelle version ».', '--alert'); }
   if (k === 'script') { await copierTexte(demander('script')); return dire('Script copié. Colle-le dans Google Script', '--mint'); }

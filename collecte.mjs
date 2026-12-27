@@ -1,7 +1,7 @@
 // Lancé par GitHub toutes les heures environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, rolesDe, signalDe } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerDroits, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, rolesDe, droitsPersoDe, signalDe } from './coffre.mjs';
 import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
@@ -14,7 +14,7 @@ mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); 
 // 0. Liste envoyée par l'application : accès, et produits suivis s'ils ont été changés dans « Mon parc ».
 let connue = [], recue = []; try { if (existsSync('acces.bin')) connue = fusionner(await lireListe(cle, new Uint8Array(readFileSync('acces.bin')))); } catch { console.log('Liste des accès illisible : le mot de passe du propriétaire a changé.'); }
 if (process.env.LISTE?.trim()) try { recue = await lireListe(cle, deTexte(process.env.LISTE)); console.log('Liste des accès reçue.'); } catch { console.log('Liste reçue illisible : ignorée.'); }
-const l = fusionner([...connue, ...recue]); if (parcDe(l)) secret.parc = parcDe(l).l; const droits = rolesDe(l)?.r;
+const l = fusionner([...connue, ...recue]); if (parcDe(l)) secret.parc = parcDe(l).l; const droits = rolesDe(l)?.r, dp = droitsPersoDe(l);
 
 // 1. État du passage précédent.
 if (existsSync(ETAT)) { try { writeFileSync(BASE, await ouvrirCoffre(cle, new Uint8Array(readFileSync(ETAT)))); } catch { console.log('État précédent illisible : on repart de zéro.'); rmSync(BASE, { force: true }); } }
@@ -74,10 +74,11 @@ if (acces) {
   const b = o => Buffer.from(o).toString('base64'), retires = new Set(l.filter(x => x.m).map(x => `${x.t}/${x.m}`)); acces = [...acces.filter(a => !a.k || !retires.has(`${a.t}/${b(a.k)}`)), ...l.filter(x => x.x !== undefined)];
 }
 for (const [t, contenu] of [['equipe', () => mini], ['analyste', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
-  rmSync(`site/${t}.bin`, { force: true }); rmSync(`site/${t}.relais.bin`, { force: true }); rmSync(`site/${t}.noms.bin`, { force: true }); if (!acces) continue; const siens = acces.filter(a => a.t === t), ferme = new Set(siens.map(a => a.x)), nomDe = new Map(l.filter(x => x.n && x.t === t).map(x => [x.i ?? x.k, x.n]));
-  const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), gens = [...siens.filter(a => a.k?.length === 32).slice(0, 100).map(a => ({ cle: a.k, nom: nomDe.get(Buffer.from(a.k).toString('base64')) })), ...await Promise.all(places.map(async i => ({ cle: await deriverBrut(await mdpPlace(cle, t, i), sel), nom: nomDe.get(i) })))], cles = gens.map(x => x.cle);
+  rmSync(`site/${t}.bin`, { force: true }); rmSync(`site/${t}.relais.bin`, { force: true }); rmSync(`site/${t}.noms.bin`, { force: true }); rmSync(`site/${t}.droits.bin`, { force: true }); if (!acces) continue; const siens = acces.filter(a => a.t === t), ferme = new Set(siens.map(a => a.x)), nomDe = new Map(l.filter(x => x.n && x.t === t).map(x => [x.i ?? x.k, x.n]));
+  const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), gens = [...siens.filter(a => a.k?.length === 32).slice(0, 100).map(a => ({ cle: a.k, nom: nomDe.get(Buffer.from(a.k).toString('base64')), c: `${t}/${Buffer.from(a.k).toString('base64')}` })), ...await Promise.all(places.map(async i => ({ cle: await deriverBrut(await mdpPlace(cle, t, i), sel), nom: nomDe.get(i), c: `${t}/${i}` })))], cles = gens.map(x => x.cle);
   writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));
   writeFileSync(`site/${t}.noms.bin`, await fermerNoms(gens)); // le prénom de chacun, lisible de lui seul
+  writeFileSync(`site/${t}.droits.bin`, await fermerDroits(gens.map(g => { const r = dp[g.c]; return { cle: g.cle, droits: Array.isArray(r) ? ':' + r.join(',') : null }; }))); // les droits particuliers de chacun, lisibles de lui seul
   if (relais) writeFileSync(`site/${t}.relais.bin`, await fermerPour(cles, sel, new TextEncoder().encode(relais))); // l'adresse où signaler une première connexion, lisible des seuls invités
 }
 writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique, ...(relais && { signal: true }), ...(droits && { roles: droits }) }));
