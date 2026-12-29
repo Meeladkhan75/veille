@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1641;
+export const taille = 1658;
 export default {
   0: "পর্যবেক্ষণ ও প্রতিক্রিয়া",
   1: "বিজ্ঞপ্তি চালু করুন",

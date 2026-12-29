@@ -37,6 +37,11 @@ const neufs = (k, l, id) => { const n = l.filter(x => !vus[k].includes(id(x))); 
 const p1 = neufs('p1', m.tous(`SELECT id,titre,parc FROM cve WHERE priorite=1 AND date_ref>=? ORDER BY date_ref DESC`, ilya(30)), x => x.id);
 if (p1.length > 3) messages.push({ titre: `${p1.length} nouvelles failles P1`, corps: [...new Set(p1.flatMap(x => x.parc.split('|')))].join(', ').slice(0, 160), url: './#cve?niv=1&statut=ouvert' });
 else for (const x of p1) messages.push({ titre: `P1 : ${x.parc.replaceAll('|', ', ').slice(0, 60)}`, corps: `${x.titre || x.id}. Déjà exploitée.`.slice(0, 200), url: `./#cve?fiche=${x.id}` });
+// Failles exploitées hors du parc : à connaître aussi. La première fois, on note l'existant sans prévenir.
+const ailleurs = m.tous('SELECT id,titre,produits FROM cve WHERE exploite=1 AND priorite>1 AND kev_date>=? ORDER BY kev_date DESC', ilya(7).slice(0, 10)), hors = avant && !avant.hors ? (vus.hors = ailleurs.map(x => x.id), []) : (vus.hors ??= [], neufs('hors', ailleurs, x => x.id));
+const produit = x => (x.produits ?? '').split(/[;,]/)[0].trim().slice(0, 50) || x.id;
+if (hors.length > 2) messages.push({ titre: `${hors.length} failles exploitées, hors de ton parc`, corps: [...new Set(hors.map(produit))].join(', ').slice(0, 160), url: './#cve?exploite=1&nouveau=1' });
+else for (const x of hors) messages.push({ titre: `Exploitée, hors de ton parc : ${produit(x)}`, corps: (x.titre || x.id).slice(0, 200), url: `./#cve?fiche=${x.id}` });
 for (const x of neufs('alertes', m.tous(`SELECT id,titre FROM bulletin WHERE id LIKE 'certfr-alerte:%' AND date>=?`, ilya(14)), x => x.id).slice(0, 3)) messages.push({ titre: 'Alerte CERT-FR', corps: x.titre.slice(0, 200), url: './#bulletins?editeur=CERT-FR%20alertes' });
 const fins = m.tous('SELECT * FROM fin_support').map(x => decrire(x)).filter(x => x.statut === 'proche' && x.jours <= 30).map(x => ({ ...x, cran: x.jours <= 7 ? 7 : 30 }));
 for (const x of neufs('fins', fins, x => `${x.id}/${x.fin}/${x.cran}`).slice(0, 3)) messages.push({ titre: 'Fin de support proche', corps: `${x.nom}${x.edition ? ` (${x.edition})` : ''} : plus que ${x.jours} jours.`, url: './#systemes?etat=proche' });
@@ -81,7 +86,9 @@ for (const [t, contenu] of [['equipe', () => mini], ['analyste', () => mini], ['
   writeFileSync(`site/${t}.droits.bin`, await fermerDroits(gens.map(g => { const r = dp[g.c]; return { cle: g.cle, droits: Array.isArray(r) ? ':' + r.join(',') : null }; }))); // les droits particuliers de chacun, lisibles de lui seul
   if (relais) writeFileSync(`site/${t}.relais.bin`, await fermerPour(cles, sel, new TextEncoder().encode(relais))); // l'adresse où signaler une première connexion, lisible des seuls invités
 }
-writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), vapid: secret.vapid.publique, ...(relais && { signal: true }), ...(droits && { roles: droits }) }));
+// Le minuteur entre deux collectes, pour que l'application annonce la bonne heure.
+const pas = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/environments/attente`, { headers: { accept: 'application/vnd.github+json', ...(process.env.GITHUB_TOKEN && { authorization: 'Bearer ' + process.env.GITHUB_TOKEN }) }, signal: AbortSignal.timeout(8e3) }).then(r => (r.ok ? r.json() : null)).then(e => e?.protection_rules?.find(x => x.type === 'wait_timer')?.wait_timer).catch(() => null);
+writeFileSync('site/version.json', JSON.stringify({ date: new Date().toISOString(), ...(pas && { pas }), vapid: secret.vapid.publique, ...(relais && { signal: true }), ...(droits && { roles: droits }) }));
 m.db.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE; VACUUM'); m.db.close(); writeFileSync(ETAT, await fermer(cle, sel, readFileSync(BASE)));
 for (const f of [BASE, MINI, AMIS]) rmSync(f, { force: true });
 console.log(`Données : ${(paquet.length / 1e6).toFixed(1)} Mo.`);

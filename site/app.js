@@ -3,15 +3,15 @@ import { choixLangue, tr } from './langue.js';
 import { $, esc, nb, jr, vide } from './base.js';
 import { pn, barres, cols, empile, jauge, anneau, chaleur, aire, risques, pastille, classement, frise, voyants, matrice, progres } from './graphes.js';
 import { entree, dechiffrer, confettis } from './effets.js';
-import { api as demander, flux, MOBILE, datee, droitsDe, mesDroitsDe, reglerDroitsPerso, DEFAUT, panneau, rolesSection, action } from './acces.js';
+import { api as demander, flux, MOBILE, datee, pasDe, droitsDe, mesDroitsDe, reglerDroitsPerso, DEFAUT, panneau, rolesSection, action } from './acces.js';
 /** Pays choisi en haut de l'écran : joint à chaque demande de lecture. Vide : le monde entier. */
 let ZONE = (z => (/^[A-Z]{2}$/.test(z ?? '') ? z : ''))(localStorage.getItem('pays'));
 const api = (u, o) => demander(ZONE && !o ? `${u}${u.includes('?') ? '&' : '?'}zone=${ZONE}` : u, o);
 const lien = (u, t) => /^https?:\/\//i.test(u ?? '') ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>` : esc(t);
 const dt = d => d ? new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 const hm = d => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
-/** Heure de la dernière collecte et de la suivante : GitHub attend 60 minutes, puis met environ 2 minutes. */
-const rythme = d => { if (!d) return 'Données indisponibles'; const t = Date.parse(d), s = t + 62 * 6e4, r = Date.now() - s, j = Date.now() - t > 864e5 ? `le ${jr(d)} ` : ''; return `Mis à jour ${j}à ${hm(t)}, ${r < 0 ? `prochaine vers ${hm(s)}` : r < 15 * 6e4 ? 'prochaine en cours' : 'prochaine en retard'}`; };
+/** Heure de la dernière collecte et de la suivante : GitHub attend (60 minutes, ou le minuteur choisi), puis met environ 2 minutes. */
+const rythme = d => { if (!d) return 'Données indisponibles'; const t = Date.parse(d), s = t + (pasDe() + 2) * 6e4, r = Date.now() - s, j = Date.now() - t > 864e5 ? `le ${jr(d)} ` : ''; return `Mis à jour ${j}à ${hm(t)}, ${r < 0 ? `prochaine vers ${hm(s)}` : r < 15 * 6e4 ? 'prochaine en cours' : 'prochaine en retard'}`; };
 const ilya = d => { if (!d) return 'jamais'; const s = (Date.now() - new Date(d)) / 1e3; return s < 60 ? 'à l’instant' : s < 3600 ? `il y a ${Math.round(s / 60)} min` : s < 86400 ? `il y a ${Math.round(s / 3600)} h` : `il y a ${Math.round(s / 86400)} j`; };
 const pays = (n => c => { try { return c ? n.of(c) : '—'; } catch { return c; } })(new Intl.DisplayNames('fr', { type: 'region' }));
 
@@ -60,6 +60,26 @@ const NAT = { prep: ['À préparer', '--amber', 'Un arrêt ou un changement arri
 /* L'essentiel, jour par jour. page : la section, ou '' pour tout. */
 let jourEss = '';
 const TON = { alerte: '--alert', attention: '--amber', info: '--cyan' };
+/** Fil des arrivées. « Nouveau » : reçu depuis ta dernière visite ; la marque avance quand tu quittes l'écran. */
+let filG = '', filD = null, filVu = localStorage.getItem('filVu') ?? new Date(Date.now() - 36e5).toISOString(), filMax = filVu;
+document.addEventListener('visibilitychange', () => { if (document.hidden && filD) { filVu = filMax; localStorage.setItem('filVu', filVu); } }); addEventListener('pagehide', () => { if (filD) localStorage.setItem('filVu', filMax); });
+const FIL = { chaud: ['Exploitées', '--alert', 'cve?exploite=1&nouveau=1'], cve: ['Failles', '--amber', 'cve?nouveau=1&tri=date'], bulletins: ['Bulletins et CERT', '--blue', 'bulletins?nouveau=1'], actus: ['Presse', '--cyan', 'actus?nouveau=1'], darkweb: ['Dark web', '--vio', 'darkweb?nouveau=1'], outils: ['Outils', '--mint', 'outils?nouveau=1'] };
+const blocFil = a => {
+  filD = a; const ouvert = k => !fermee(k === 'chaud' ? 'cve' : k), K = Object.keys(FIL).filter(ouvert); if (filG && !K.includes(filG)) filG = '';
+  const cle = x => x.cve ?? x.bul ?? x.vic, tri = (x, y) => y.t.slice(0, 16).localeCompare(x.t.slice(0, 16)) || String(y.d).localeCompare(String(x.d)), h24 = new Date(Date.now() - 864e5).toISOString();
+  // « Tout » : les failles exploitées du jour d'abord, puis le reste par heure d'arrivée, sans qu'une seule source prenne toute la place.
+  const haut = ouvert('cve') ? a.chaud.filter(x => x.t >= h24).slice(0, 8) : [], reste = [...(ouvert('cve') ? [a.fort.slice(0, 4)] : []), ...['bulletins', 'actus', 'darkweb', 'outils'].filter(ouvert).map(k => a[k].slice(0, 4))].flat().sort(tri).slice(0, 16 - haut.length), l = filG ? a[filG] : [...haut, ...reste];
+  for (const x of Object.keys(FIL).flatMap(k => a[k])) if (x.t > filMax) filMax = x.t; const neuf = l.filter(x => x.t > filVu).length, total = K.filter(k => k !== 'chaud').reduce((s, k) => s + a.n[k], 0);
+  const info = x => [x.cve, x.qui && (x.vic ? `Revendiquée par ${x.qui}` : x.qui), x.vic && x.pays && pays(x.pays), x.vic && 'Non vérifié', x.cvss && `CVSS ${String(x.cvss).replace('.', ',')}`, !ami() && x.cve && (x.parc ? 'Dans ton parc' : 'Hors de ton parc')].filter(Boolean);
+  const tag = x => (x.cve ? (x.x ? pill('Exploitée', '--alert') : pill(x.cvss >= 9 ? 'Critique' : 'Faille', '--amber')) : x.g === 'bulletins' && x.grave ? pill('Bulletin grave', '--alert') : pill({ bulletins: 'Bulletin', actus: 'Presse', darkweb: 'Dark web', outils: 'Outil' }[x.g], FIL[x.g][1]));
+  return `<section class="pn fil mb" id="fil"><div class="filh"><h2><i class="dir"></i>Vient d’arriver</h2><span class="muted">${neuf ? `<b class="nf">${neuf} depuis ta dernière visite</b>` : 'Rien de plus depuis ta dernière visite'}</span></div>
+    <div class="jrs"><button class="chip" data-fil="" aria-pressed="${!filG}">Tout <b>${nb(total)}</b></button>${K.map(k => `<button class="chip" data-fil="${k}" aria-pressed="${filG === k}"><span class="pt" style="--c:var(${FIL[k][1]})"></span> ${FIL[k][0]} <b>${nb(a.n[k])}</b></button>`).join('')}</div>
+    ${l.map(x => `<button class="li${x.t > filVu ? ' neuf' : ''}" data-${x.cve ? 'cve' : x.bul ? 'bul' : 'vic'}="${esc(cle(x))}">${tag(x)}<span><b>${esc(x.titre)}</b><small>${info(x).map(i => `<span>${esc(i)}</span>`).join('')}</small></span><time data-il="${esc(x.t)}">${ilya(x.t)}</time></button>`).join('') || vide('Rien de nouveau ici en 48 heures.')}
+    <div class="filb"><span class="muted">Compteurs : reçu en 24 heures, dans ton parc ou non</span>${filG ? `<a href="#${FIL[filG][2]}">Tout voir</a>` : ''}</div></section>`;
+};
+setInterval(() => { for (const t of document.querySelectorAll('[data-il]')) t.textContent = ilya(t.dataset.il); }, 30e3);
+/** Depuis quand une faille attend : la liste des urgences ne bouge que quand tu en traites une. */
+const attend = c => { const j = Math.floor((Date.now() - Date.parse(c.kev_date ?? c.date_ref)) / 864e5); return j < 2 ? '<span class="s nf">Nouveau</span>' : `<span class="s">En attente depuis ${j} jours</span>`; };
 const lireEss = page => api(`essentiel?page=${page}&jour=${jourEss}`);
 const blocEss = (l, page) => { const J = Array.from({ length: 7 }, (_, i) => new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)), nom = (j, i) => i === 0 ? 'Aujourd’hui' : i === 1 ? 'Hier' : new Date(j + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }), li = x => `<button class="li" ${x.cve ? `data-cve="${esc(x.cve)}"` : x.bul ? `data-bul="${esc(x.bul)}"` : x.vic ? `data-vic="${esc(x.vic)}"` : `data-aller="${esc(x.aller)}"`}>${pill(x.tag, TON[x.ton])}<span><b>${esc(x.titre)}</b><small>${esc(x.detail)}</small></span></button>`;
   return `<div class="pn mb ess" id="ess" data-pg="${page}"><h2>${jourEss && jourEss !== J[0] ? 'L’essentiel du ' + jr(jourEss + 'T12:00') : 'L’essentiel du jour'}</h2><div class="jrs">${J.map((j, i) => `<button class="chip" data-ej="${j}" aria-pressed="${j === (jourEss || J[0])}">${nom(j, i)}</button>`).join('')}</div>${l.slice(0, 8).map(li).join('') || vide('Rien d’important ce jour-là.')}${l.length > 8 ? `<details><summary>Voir la suite (${l.length - 8})</summary>${l.slice(8).map(li).join('')}</details>` : ''}</div>`; };
@@ -86,15 +106,15 @@ const retirer = (p, noms) => Object.entries(noms).map(([k, f]) => { const v = p.
 let iocTexte = '', iocRes = null, formation = null;
 const VUES = {
   accueil: { g: 'Veille', t: 'Vue d’ensemble', s: MOBILE ? 'Touche un graphique pour l’ouvrir' : 'Survole un graphique pour le détail, clique pour ouvrir', maj: ['cve', 'bulletin', 'cert', 'actu', 'victime', 'incident', 'alerte'], async r() {
-    const [a, bref, g, lus, ess] = await Promise.all([api('accueil'), api('resume'), api('graphes'), api('nonlus').then(l => (ami() ? l.filter(x => x.page !== 'bulletins') : l)), lireEss('')]), v = g.victimes, NLT = { cve: ['failles urgentes', ami() ? 'déjà exploitées' : 'P1 et P2'], bulletins: ['bulletins', 'sur ton parc'], actus: ['attaques', 'dans la presse'], outils: ['nouveautés', ami() ? 'des outils' : 'de tes outils'], darkweb: ['victimes', ZONE ? esc(pays(ZONE)) : 'dans le monde'] };
+    const [fil, a, bref, g, lus, ess] = await Promise.all([api('arrivees'), api('accueil'), api('resume'), api('graphes'), api('nonlus').then(l => (ami() ? l.filter(x => x.page !== 'bulletins') : l)), lireEss('')]), v = g.victimes, NLT = { cve: ['failles urgentes', ami() ? 'déjà exploitées' : 'P1 et P2'], bulletins: ['bulletins', 'sur ton parc'], actus: ['attaques', 'dans la presse'], outils: ['nouveautés', ami() ? 'des outils' : 'de tes outils'], darkweb: ['victimes', ZONE ? esc(pays(ZONE)) : 'dans le monde'] };
     const k = (n, t, h, c) => `<a class="kpi" href="${h}" ${c && n ? `style="--c:var(${c})"` : ''}><b>${nb(n)}</b>${t}</a>`;
     const PR = ['', 'Exploitée, dans ton parc', ami() ? 'Déjà exploitée' : 'Exploitée ailleurs ou critique chez toi', 'Importante', 'À surveiller'];
     const sec = (t, h) => `<div class="sec"><h2>${t}</h2><a href="#${h}">Tout voir</a></div>`;
     const tab = (th, l, r) => l.length ? `<table class="mt"><thead><tr>${th.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${l.map(r).join('')}</tbody></table>` : vide('Rien pour l’instant.');
     const partiel = v.debut && Date.now() - new Date(v.debut) < 25 * 864e5;
-    return `<div class="hero"><div class="lvl">${jauge(ami() ? { ...a.niveau, regles: a.niveau.regles.filter(y => !y.aller.includes('niv=1')) } : a.niveau)}</div>
+    return `${blocFil(fil)}<div class="hero"><div class="lvl">${jauge(ami() ? { ...a.niveau, regles: a.niveau.regles.filter(y => !y.aller.includes('niv=1')) } : a.niveau)}</div>
       <div class="bref"><small>En bref</small><h2>${esc(bref.titre)}</h2>${bref.phrases.map(x => `<button data-${x.cve ? 'cve' : x.bul ? 'bul' : 'aller'}="${esc(x.cve ?? x.bul ?? x.aller)}" style="--c:var(${TON[x.ton]})"><b>${esc(x.tete)} :</b> ${esc(x.texte)}</button>`).join('')}</div>
-      <div class="prio"><h2>À traiter en premier</h2>${tab(['', 'Produit touché', '<span class="hs">Impact</span>', 'CVSS', 'Échéance CISA'], a.priorites.slice(0, 6), c => `<tr data-cve="${esc(c.id)}" tabindex="0" data-tip="${esc(nomCve(c))}"><td>${prio(c.priorite)}</td><td><b>${esc(c.parc?.replaceAll('|', ', ') || (c.produits ?? '').split(';')[0] || 'À préciser')}</b><span class="s mono">${esc(c.id)}</span></td><td><span class="hs">${esc(c.impact)}</span></td><td>${score(c.cvss)}</td><td class="nw">${echeance(c.kev_echeance)}</td></tr>`)}</div></div>
+      <div class="prio"><h2>À traiter en premier</h2><p class="muted" style="padding:0 8px 6px">Chaque faille reste ici tant que tu ne changes pas son statut</p>${tab(['', 'Produit touché', '<span class="hs">Impact</span>', 'CVSS', 'Échéance CISA'], a.priorites.slice(0, 6), c => `<tr data-cve="${esc(c.id)}" tabindex="0" data-tip="${esc(nomCve(c))}"><td>${prio(c.priorite)}</td><td><b>${esc(c.parc?.replaceAll('|', ', ') || (c.produits ?? '').split(';')[0] || 'À préciser')}</b><span class="s mono">${esc(c.id)}</span>${attend(c)}</td><td><span class="hs">${esc(c.impact)}</span></td><td>${score(c.cvss)}</td><td class="nw">${echeance(c.kev_echeance)}</td></tr>`)}</div></div>
     <div class="g ${ami() ? 'g3' : 'g4'}">${g.prio.filter(x => !ami() || x.p > 1).map(x => `<a class="pn pq" href="#cve?niv=${x.p}&statut=ouvert" style="--c:var(${PRC[x.p]})"><div class="pqh">${prio(x.p)}<b>${nb(x.total)}</b></div><small>${PR[x.p]}</small>${cols(x.jours, [['n', PRC[x.p], 'P' + x.p]], { mini: true })}</a>`).join('')}</div>
     <p class="muted leg">Failles non traitées sur 30 jours. Colonnes : 14 derniers jours, chaque priorité a sa propre échelle.</p>
     ${blocEss(ess, '')}
@@ -416,6 +436,7 @@ document.addEventListener('click', async e => {
     if ((b = x('[data-ex]'))) { iocTexte = EXEMPLES[b.dataset.ex].x; iocRes = await api('ioc/analyser', { corps: { texte: iocTexte } }); return rendre(); }
     if (x('[data-monde]')) return choisirZone('');
     if (x('[data-raz]')) { versListe = true; return void (location.hash = route().v); }
+    if ((b = x('[data-fil]'))) { filG = b.dataset.fil; return void ($('#fil').outerHTML = blocFil(filD)); }
     if ((b = x('[data-ej]'))) { jourEss = b.dataset.ej; const d = $('#ess'), pg = d.dataset.pg, l = await lireEss(pg); return void ($('#ess').outerHTML = blocEss(l, pg)); }
     if ((b = x('[data-lus]'))) { const { v, p } = route(); p.delete('page'); b.disabled = true; const r = await api('lu/liste', { corps: { page: v, filtre: String(p), zone: ZONE || undefined } }); toast(`${nb(r.n)} marqués comme lus`, 'Clique ici pour annuler', '--mint', async () => { await api('lu/annuler', { corps: { quand: r.quand } }); rendre(true); compteurs(); }); compteurs(); return rendre(true); }
     if ((b = x('[data-page]'))) return majUrl({ page: b.dataset.page });

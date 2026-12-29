@@ -34,6 +34,7 @@ const balayer = () => { if (retires.every(frais)) return false; noter(retires.fi
 const signaler = l => { for (const quoi of l) flux.dispatchEvent(new MessageEvent('maj', { data: JSON.stringify({ quoi }) })); };
 export const api = async (u, o = {}) => { await pret; if (o.corps === undefined) return demander('api', { u, meth: 'GET' }); const r = await demander('api', { u, meth: o.m ?? 'POST', corps: JSON.stringify(o.corps) }); if (!/^(ioc|lu)(\/|$)/.test(u)) signaler(['cve', 'alerte', 'incident']); return r; };
 export const datee = () => version?.date;
+export const pasDe = () => version?.pas ?? 60;
 export const droitsDe = () => version?.roles || {};
 export const mesDroitsDe = () => version?.mesDroits ?? null;
 export const reglerDroitsPerso = (c, r) => demander('reglerDroitsPerso', { c, r });
@@ -54,7 +55,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = 'cdc20611b5'; let nouvelle = false;
+const VERSION = 'a4dc89dab2'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
