@@ -509,22 +509,22 @@ export function creerApi(m, { col, cle, emettre, requete }) {
 
     // ---- Nouveau en 24 heures ----
     const chaud = cves(`c.exploite=1 AND ${EVT}>=? ORDER BY substr(${EVT},1,16) DESC, c.cvss DESC`, d1), gc = noms(chaud);
-    P.push(chaud.length ? { ton: 'alerte', tete: 'Nouvelles attaques', texte: `${et([...gc.slice(0, 4), ...reste(gc, 4)])}. Attaques confirmées.`, note: ou(chaud), t: chaud[0].evt, ...lien(chaud, 'cve?exploite=1&nouveau=1') } : { ton: 'info', tete: 'Nouvelles attaques', texte: 'aucune faille exploitée de plus en 24 heures.', aller: 'cve?kev=7' });
+    P.push(chaud.length ? { ton: 'alerte', tete: 'Nouvelles attaques', texte: `${et([...gc.slice(0, 3), ...reste(gc, 3)])}.`, note: ou(chaud), t: chaud[0].evt, ...lien(chaud, 'cve?exploite=1&nouveau=1') } : { ton: 'info', tete: 'Nouvelles attaques', texte: 'aucune faille exploitée de plus en 24 heures.', aller: 'cve?kev=7' });
     const crit = cves(`c.cvss>=9 AND ${EVT}>=? ORDER BY substr(${EVT},1,16) DESC, c.parc IS NULL, c.cvss DESC`, d1), gk = noms(crit.filter(c => !c.exploite));
-    if (gk.length) P.push({ ton: 'attention', tete: 'Nouveau et critique', texte: `${crit.length} faille${s(crit.length)} CVSS 9 ou plus : ${et([...gk.slice(0, 3), ...reste(gk, 3)])}.`, note: ou(crit), t: crit[0].evt, ...lien(crit, 'cve?critique=1&nouveau=1') });
+    if (gk.length) P.push({ ton: 'attention', tete: 'Nouveau et critique', texte: `${crit.length} faille${s(crit.length)} : ${et([...gk.slice(0, 3), ...reste(gk, 3)])}.`, t: crit[0].evt, ...lien(crit, 'cve?critique=1&nouveau=1') });
     const [bul] = m.tous(`SELECT id,titre,editeur,vu FROM bulletin WHERE genre IN ('bulletin','cert') AND lower(gravite) IN ('exploitée','critique','critical','alerte') AND vu>=? AND date>=? ORDER BY substr(vu,1,16) DESC, date DESC LIMIT 1`, d1, depuis(3));
     if (bul) P.push({ ton: 'attention', tete: 'Dernier bulletin grave', texte: bul.titre.replace(/ \(\d.*\)$/, ''), note: bul.editeur, t: bul.vu, bul: bul.id });
     for (const b of m.tous(`SELECT id,titre,editeur,vu FROM bulletin WHERE genre='actu' AND attaque=1 AND vu>=? AND date>=? ORDER BY substr(vu,1,16) DESC, date DESC LIMIT 2`, d1, depuis(3))) P.push({ ton: 'info', tete: 'Dans la presse', texte: b.titre, note: b.editeur, t: b.vu, bul: b.id });
     const v = m.tous('SELECT nom,vu FROM victime WHERE vu>=? ORDER BY substr(vu,1,16) DESC, date DESC', d1);
-    if (v.length) P.push({ ton: 'info', tete: 'Ransomware', texte: `${v.length} organisation${s(v.length)} ${zone ? `(${nomPays(zone)})` : 'dans le monde'} revendiquée${s(v.length)} en 24 h : ${et([...v.slice(0, 3).map(x => x.nom), ...reste(v, 3)])}. Non vérifié.`, t: v[0].vu, aller: 'darkweb?nouveau=1' });
+    if (v.length) P.push({ ton: 'info', tete: 'Ransomware', texte: `${v.length} victime${s(v.length)} : ${et([...v.slice(0, 2).map(x => x.nom), ...reste(v, 2)])}.`, note: 'Non vérifié', t: v[0].vu, aller: 'darkweb?nouveau=1' });
 
     // ---- Toujours à faire : reste tant que le statut n'a pas changé ----
     const ech = cves(`c.parc IS NOT NULL AND c.exploite=1 AND ${OUVERT} AND c.kev_echeance BETWEEN ? AND ? ORDER BY c.kev_echeance, c.cvss DESC`, auj, new Date(Date.now() + 2 * JOUR).toISOString().slice(0, 10)), ge = [...new Map(ech.map(c => [nom(c), c.kev_echeance]).reverse()).entries()].reverse();
     if (ech.length) P.push({ vieux: 1, ton: 'alerte', tete: 'Échéance proche', texte: `${et([...ge.slice(0, 4).map(([n, d]) => `${n} (${d === auj ? 'aujourd’hui' : jm(d)})`), ...reste(ge, 4)])}.`, ...lien(ech, 'cve?niv=1&statut=ouvert') });
     const p1 = un(`SELECT count(*) n ${DE} WHERE c.priorite=1 AND c.date_ref>=? AND ${OUVERT}`, depuis(30)), tard = un(`SELECT count(*) n ${DE} WHERE c.priorite=1 AND c.date_ref>=? AND c.kev_echeance<? AND ${OUVERT}`, depuis(30), auj);
-    if (p1) P.push({ vieux: 1, ton: tard ? 'alerte' : 'attention', tete: 'Ton parc', texte: `${p1} faille${s(p1)} P1 à traiter${tard ? `, dont ${tard} au-delà de l’échéance CISA` : ''}.`, aller: 'cve?niv=1&statut=ouvert' });
+    if (p1) P.push({ vieux: 1, ton: tard ? 'alerte' : 'attention', tete: 'Ton parc', texte: `${p1} faille${s(p1)} P1 à traiter${tard ? `, dont ${tard} hors délai` : ''}.`, aller: 'cve?niv=1&statut=ouvert' });
     const sans = cves(`${SANS} AND c.date_ref>=? AND ${OUVERT} ORDER BY c.exploite DESC, c.date_ref DESC LIMIT 3`, depuis(30));
-    if (sans.length) P.push({ vieux: 1, ton: sans.some(c => c.exploite) ? 'alerte' : 'attention', tete: 'Sans correctif', texte: `${et(sans.map(c => `${nom(c)} (${c.id}${c.exploite ? ', déjà exploitée' : ''})`))}. En attendant, applique les mesures provisoires de l’éditeur.`, ...lien(sans, 'cve?sans=1') });
+    if (sans.length) P.push({ vieux: 1, ton: sans.some(c => c.exploite) ? 'alerte' : 'attention', tete: 'Sans correctif', texte: `${et(sans.map(c => `${nom(c)}${c.exploite ? ' (déjà exploitée)' : ''}`))}. Mesures provisoires à appliquer.`, ...lien(sans, 'cve?sans=1') });
 
     return { titre: chaud.length ? `Nouvelles attaques sur ${et(gc.slice(0, 2))}` : gk.length ? `Failles critiques sur ${et(gk.slice(0, 2))}` : 'Pas de nouvelle attaque en 24 heures', phrases: P };
   }

@@ -1675,4 +1675,10 @@ export default [
   ["Pas de nouvelle attaque en 24 heures","No new attack in 24 hours"],
   ["Toujours d’actualité ({#})","Still relevant ({})"],
   ["{#} autre{}","{1} more"],
+  ["{#} faille{} : {}.","{1} vulnerabilities: {3}."],
+  ["{#} victime{} : {}.","{1} victims: {3}."],
+  ["{#} faille{} P1 à traiter, dont {#} hors délai.","{1} P1 vulnerabilities to handle, {3} overdue."],
+  ["{}. Mesures provisoires à appliquer.","{}. Apply the temporary measures."],
+  ["{} (déjà exploitée)","{} (already exploited)"],
+  ["depuis {#} jours","for {} days"],
 ];
