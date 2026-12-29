@@ -1658,7 +1658,7 @@ export default [
   ["Nouveau","New"],
   ["En attente depuis {#} jours","Pending for {} days"],
   ["Chaque faille reste ici tant que tu ne changes pas son statut","Each vulnerability stays here until you change its status"],
-  ["En bref, les dernières 24 heures","In short, the last 24 hours"],
+  ["En bref aujourd’hui","Today in short"],
   ["Toujours à faire","Still to do"],
   ["Nouvelles attaques :","New attacks:"],
   ["Nouvelles attaques","New attacks"],
