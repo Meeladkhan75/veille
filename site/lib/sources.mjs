@@ -90,11 +90,11 @@ export const SOURCES = [
       l.sort((a, b) => (a.InitialReleaseDate < b.InitialReleaseDate ? 1 : -1));
       const vus = JSON.parse(k.curseur(this.id) ?? '{}'); let n = 0;
       for (const d of l.slice(0, 3)) {
-        const etat = d.CurrentReleaseDate + '#2'; if (vus[d.ID] === etat) continue; // le « #2 » fait relire les mois déjà lus quand la lecture change
+        const etat = d.CurrentReleaseDate + '#3'; if (vus[d.ID] === etat) continue; // le « #3 » fait relire les mois déjà lus quand la lecture change
         const v = A.deCvrf(await (await k.brut(d.CvrfUrl, { headers: h, delai: 120e3 })).json());
         const premier = !vus[d.ID];
         k.cves(v.filter(x => /^CVE-/.test(x.id)).map(x => ({ id: x.id, titre: x.titre, produits: x.produits, cvss: x.cvss, cvss_rang: x.cvss ? 2 : 0, cvss_src: `v${x.vecteur?.match(/CVSS:([\d.]+)/)?.[1] ?? '3.1'} · Microsoft`, vecteur: x.vecteur, ms_exploite: x.exploite ? 1 : 0,
-          ms: JSON.stringify({ gravite: x.gravite, divulgue: x.divulgue, kbs: x.kbs, ...(x.avis && { avis: x.avis }), ...(x.sans && { sans: true }) }), vu: new Date((x.avis && x.revision) || d.InitialReleaseDate).toISOString(), ...(x.avis && { publie: new Date(x.revision ?? d.InitialReleaseDate).toISOString() }) })), this, true);
+          ms: JSON.stringify({ gravite: x.gravite, divulgue: x.divulgue, kbs: x.kbs, ...(x.avis && { avis: x.avis }), ...(x.sans && { sans: true }), ...(x.mesures && { mesures: x.mesures }) }), vu: new Date((x.avis && x.revision) || d.InitialReleaseDate).toISOString(), ...(x.avis && { publie: new Date(x.revision ?? d.InitialReleaseDate).toISOString() }) })), this, true);
         n += k.bulletins(this, v.filter(x => x.exploite || x.avis || x.gravite === 'Critical').map(x => ({ titre: `${x.avis ?? x.id} ${x.titre}`, url: `https://msrc.microsoft.com/update-guide/vulnerability/${x.avis ?? x.id}`,
           date: x.revision ?? d.InitialReleaseDate, gravite: x.exploite ? 'exploitée' : x.avis ? 'avis' : 'critique', resume: x.kbs.length ? 'Correctifs : ' + x.kbs.slice(0, 8).map(q => q.kb).join(', ') : x.sans ? `Sans correctif pour l’instant : Microsoft propose des mesures provisoires. Produits : ${x.produits.replaceAll('microsoft ', '').slice(0, 300)}` : '', cves: /^CVE-/.test(x.id) ? [x.id] : [] })), premier);
         vus[d.ID] = etat; k.curseur(this.id, JSON.stringify(vus));

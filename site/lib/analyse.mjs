@@ -92,6 +92,25 @@ export function deCveOrg(j) {
   };
 }
 
+/** Mesures provisoires d'un avis Microsoft : les options avec leurs commandes, les actions recommandées et la phrase qui décrit l'attaque. Texte d'origine, en anglais : fiche.mjs le traduit. */
+export function mesuresDe(html) {
+  const h = String(html ?? '').replace(/\r/g, ''), P = b => [...b.matchAll(/<p>([\s\S]*?)<\/p>/gi)].map(x => x[1]), court = (t, n) => texte(t).slice(0, n), options = [], conseils = [];
+  for (const b of h.split(/(?=<h[2-5][^>]*>)/i)) {
+    const titre = texte(/^<h[2-5][^>]*>([\s\S]*?)<\/h/i.exec(b)?.[1] ?? ''), o = /^(?:option|mitigation|workaround)\s*\d+\s*[:.–-]\s*(.+)$/i.exec(titre);
+    if (o) {
+      const cmds = []; let avant = '';
+      for (const m of b.matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/gi)) {
+        const intro = texte(P(b.slice(0, m.index)).at(-1) ?? ''); if (/^command prompt/i.test(intro)) continue;
+        const lignes = decoder(m[1].replace(/<[^>]+>/g, '')).split('\n'), reg = lignes.findIndex(x => /^\s*reg(\.exe)?\s+add/i.test(x)); // la commande « reg add » fait la même chose que la ligne PowerShell
+        const c = (reg > 0 ? lignes.slice(0, reg) : lignes).join('\n').trim(); if (c && c !== avant && cmds.length < 4) cmds.push({ ou: /\b(client|server)\b/i.exec(intro)?.[1].toLowerCase() ?? '', c: c.slice(0, 700) }); avant = c;
+      }
+      options.push({ t: o[1].slice(0, 160), cout: court(/<strong>\s*Impact\s*<\/strong>\s*:?([\s\S]*?)<\/p>/i.exec(b)?.[1] ?? '', 300), cmds });
+    } else if (/^recommended actions$/i.test(titre)) for (const x of b.matchAll(/<li>([\s\S]*?)<\/li>/gi)) conseils.push(court(x[1].replace(/\((?:\s*<a[\s\S]*?<\/a>[\s,]*)+\)/gi, ''), 400));
+  }
+  for (const re of [/<strong>\s*How can I mitigate[^<]*<\/strong>\s*<\/p>\s*<p>([\s\S]*?)<\/p>/i, /<strong>[^<]*permanent fix[^<]*<\/strong>\s*<\/p>\s*<p>([\s\S]*?)<\/p>/i]) { const x = re.exec(h); if (x) conseils.push(court(x[1], 900)); }
+  const attaque = court(P(h).find(x => /attacker (who|could|can|in a position)/i.test(x)) ?? '', 500);
+  return options.length || conseils.length ? { options: options.slice(0, 6), conseils: conseils.slice(0, 8), attaque } : null;
+}
 export function deCvrf(doc) {
   const noms = new Map((doc.ProductTree?.FullProductName ?? []).map(x => [x.ProductID, x.Value]));
   // Azure Linux / Mariner : des milliers de paquets open source, déjà couverts par CVE.org, sans rapport avec Azure.
@@ -113,7 +132,7 @@ export function deCvrf(doc) {
     const avis = /^ADV/.test(v.CVE) ? v.CVE : null, notes = (v.Notes ?? []).map(x => x.Value ?? '').join(' ');
     const sans = !(v.Remediations ?? []).some(r => r.Type === 2) && /not a permanent (security update|fix)|(is )?developing a (security )?(update|fix)|before microsoft releases|(update|fix) is not (yet )?available/i.test(notes);
     return {
-      id: avis ? cvesDe(v.Title?.Value)[0] ?? avis : v.CVE, avis, sans, titre: avis ? v.Title?.Value?.replace(/\s*\(CVE-[\d-]+\)\s*$/, '') : v.Title?.Value, exploite: menace(1).some(x => /Exploited:Yes/i.test(x)), divulgue: menace(1).some(x => /Publicly Disclosed:Yes/i.test(x)),
+      id: avis ? cvesDe(v.Title?.Value)[0] ?? avis : v.CVE, avis, sans, mesures: sans ? mesuresDe(notes) : null, titre: avis ? v.Title?.Value?.replace(/\s*\(CVE-[\d-]+\)\s*$/, '') : v.Title?.Value, exploite: menace(1).some(x => /Exploited:Yes/i.test(x)), divulgue: menace(1).some(x => /Publicly Disclosed:Yes/i.test(x)),
       gravite: ordre.find(o => grav.includes(o)) ?? null, cvss: score || null, vecteur: v.CVSSScoreSets?.[0]?.Vector,
       produits: produitsDe(v).slice(0, 40).map(x => `microsoft ${x}`).join('; '),
       kbs: [...kb.values()], revision: (v.RevisionHistory ?? []).map(r => r.Date).filter(Boolean).sort().at(-1),
