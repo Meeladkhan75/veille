@@ -1681,4 +1681,13 @@ export default [
   ["{}. Mesures provisoires à appliquer.","{}. Apply the temporary measures."],
   ["{} (déjà exploitée)","{} (already exploited)"],
   ["depuis {#} jours","for {} days"],
+  ["Rechercher partout…","Search everywhere…"],
+  ["Rechercher dans toutes les sections","Search every section"],
+  ["Recherche","Search"],
+  ["Dans toutes les sections à la fois","In every section at once"],
+  ["Tape un mot dans la barre du haut : une entreprise, un produit, un groupe, un numéro de CVE.","Type a word in the top bar: a company, a product, a group, a CVE number."],
+  ["Aucun résultat, dans aucune section. Essaie un mot plus court ou une autre orthographe.","No results in any section. Try a shorter word or another spelling."],
+  ["Voir les {#} résultats","See all {} results"],
+  ["Rien dans :","Nothing in:"],
+  ["Résultats de ce pays, sauf les outils.","Results for this country, except tools."],
 ];

@@ -40,7 +40,7 @@ const pager = r => r.total > r.taille ? `<div class="pg"><button class="btn" dat
 /* ---------- état et routeur ---------- */
 /** Pages fermées aux personnes invitées. Un ami n'a pas de parc : tout ce qui en parle est retiré de ses pages. */
 const ami = () => flux.groupe === 'amis', analyste = () => flux.groupe === 'analyste';
-const fermee = k => { if (!flux.groupe || k === 'accueil') return false; const vis = mesDroitsDe() ?? droitsDe()[flux.groupe] ?? DEFAUT[flux.groupe] ?? []; return (k === 'alertes' || k === 'incidents') ? !vis.includes('soc') : !vis.includes(k); };
+const fermee = k => { if (!flux.groupe || k === 'accueil' || k === 'recherche') return false; const vis = mesDroitsDe() ?? droitsDe()[flux.groupe] ?? DEFAUT[flux.groupe] ?? []; return (k === 'alertes' || k === 'incidents') ? !vis.includes('soc') : !vis.includes(k); };
 const route = () => { const [v, q] = location.hash.slice(1).split('?'); const p = new URLSearchParams(q || ''); if (ZONE) p.delete('pays'); return VUES[v] && !fermee(v) ? { v, p } : { v: 'accueil', p: VUES[v] ? new URLSearchParams() : p }; };
 const majUrl = (ch) => { const { v, p } = route(); for (const [k, x] of Object.entries(ch)) x === '' || x == null || x === false ? p.delete(k) : p.set(k, x); if (!('page' in ch)) p.delete('page'); versListe = true; location.hash = `${v}?${p}`; };
 const chip = (p, k, val, t) => `<button class="chip" data-f="${k}" data-v="${val}" aria-pressed="${p.get(k) === val}">${t}</button>`;
@@ -231,6 +231,15 @@ const VUES = {
     <div class="kpis k4">${[['À corriger', 'produits avec une faille exploitée', '--alert'], ['À surveiller', 'produits avec une faille critique', '--amber'], ['Rien d’urgent', 'produits avec des failles moins graves', '--p3'], ['Calme', 'produits sans faille en 30 jours', '--mint']].map(([k, t, col]) => `<button class="kpi" data-f="etat" data-v="${k}" aria-pressed="${p.get('etat') === k}" style="--c:var(${col})"><b>${N(k)}</b>${t}</button>`).join('')}</div>
     <div class="tw mb"><table class="tp"><thead><tr><th>Produit</th><th>État</th><th class="r">Exploitées</th><th class="r hs">Critiques</th><th class="hs">CVE en 30 jours</th><th class="r hs">Bulletins</th></tr></thead><tbody>${vusP.map(x => `<tr data-eq="${esc(x.nom)}" tabindex="0"><td><span class="eqh">${pastille(x.nom)}<b>${esc(x.nom)}</b></span></td><td>${pill(...et(x))}</td><td class="r"><strong class="${x.exploitees ? 'rouge' : 'muted'}">${nb(x.exploitees)}</strong></td><td class="r hs"><strong class="${x.critiques ? 'ambre' : 'muted'}">${nb(x.critiques)}</strong></td><td class="hs"><span class="jb"><u class="t"><i style="width:${x.cve ? Math.max(1.5, x.cve / m * 100) : 0}%"></i></u><b>${nb(x.cve)}</b></span></td><td class="r hs">${nb(x.bulletins)}</td></tr>`).join('')}</tbody></table></div>`;
   } },
+  recherche: { t: 'Recherche', s: 'Dans toutes les sections à la fois', maj: ['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil'], async r(p) {
+    const q = (p.get('q') ?? '').trim(); $('#qg').value = q; if (!q) return vide('Tape un mot dans la barre du haut : une entreprise, un produit, un groupe, un numéro de CVE.');
+    const l = (await api('recherche?q=' + encodeURIComponent(q))).filter(x => !fermee(x.page)), oui = l.filter(x => x.n), non = l.filter(x => !x.n), vers = x => `${x.page}?${x.page === 'cve' ? 'jours=-1&' : ''}q=${encodeURIComponent(q)}`;
+    const li = { cve: ligneCve, darkweb: v => `<button class="li" data-vic="${esc(v.id)}">${pastille(v.nom)}<span><b>${esc(v.nom)}</b><small>${esc(v.groupe)}${v.pays ? ', ' + esc(pays(v.pays)) : ''}, ${jr(v.date)}</small></span></button>` };
+    if (!oui.length) return vide('Aucun résultat, dans aucune section. Essaie un mot plus court ou une autre orthographe.');
+    return `<div class="tools filt">${oui.map(x => `<button class="chip" data-aller="${esc(vers(x))}">${VUES[x.page].t} <b>${nb(x.n)}</b></button>`).join('')}</div>
+      <div class="rech">${oui.map(x => `<div class="pn"><h2>${VUES[x.page].t}</h2>${li[x.page] ? x.lignes.map(li[x.page]).join('') : listeBul(x.lignes)}${x.n > x.lignes.length ? `<button class="btn" data-aller="${esc(vers(x))}">Voir les ${nb(x.n)} résultats</button>` : ''}</div>`).join('')}</div>
+      ${non.length ? `<p class="muted"><span>Rien dans :</span> ${non.map(x => `<span>${VUES[x.page].t}</span>`).join(', ')}</p>` : ''}`;
+  } },
   sources: { g: 'Configuration', t: 'Sources et réglages', s: 'Clique un voyant pour savoir ce que cette source apporte', maj: ['source'], async r(p) {
     const admin = !flux.groupe, [s, k, tel] = await Promise.all([api('sources'), admin ? api('cles') : {}, admin ? panneau() : '']), d = duree, fg = p.get('genre'), fe = p.get('etat');
     const S = { nvd: ['NVD', 'Collecte plus rapide', 'https://nvd.nist.gov/developers/request-an-api-key'], virustotal: ['VirusTotal', 'Réputation IP, domaines, URL, fichiers', 'https://www.virustotal.com/gui/my-apikey'], abuseipdb: ['AbuseIPDB', 'Réputation des IP', 'https://www.abuseipdb.com/account/api'], abusech: ['abuse.ch', 'Recherche ThreatFox', 'https://auth.abuse.ch/'] };
@@ -264,7 +273,7 @@ async function rendre(garder) {
     if (f != null) { const q = $('[data-q]'); q?.focus(); q?.setSelectionRange(f, f); }
   } catch (e) { if (n === tour) $('#vue').innerHTML = vide(esc(!MOBILE && e.message === 'Failed to fetch' ? 'Le serveur local ne répond pas. Relance « Lancer.cmd ».' : e.message)); }
 }
-const menu = () => { $('#nav').innerHTML = [...Map.groupBy(Object.entries(VUES).filter(([k]) => (socPlein() || flux.groupe || !['alertes', 'incidents'].includes(k)) && !fermee(k)), ([, v]) => v.g)].map(([g, l]) => `<h3>${g}</h3>` + l.map(([k, v]) => `<a href="#${k}">${v.t}<span class="n" id="n-${k}" hidden></span></a>`).join('')).join(''); }; menu();
+const menu = () => { $('#nav').innerHTML = [...Map.groupBy(Object.entries(VUES).filter(([k, x]) => x.g && (socPlein() || flux.groupe || !['alertes', 'incidents'].includes(k)) && !fermee(k)), ([, v]) => v.g)].map(([g, l]) => `<h3>${g}</h3>` + l.map(([k, v]) => `<a href="#${k}">${v.t}<span class="n" id="n-${k}" hidden></span></a>`).join('')).join(''); }; menu();
 addEventListener('hashchange', () => { aLu = false; if (D.open) D.close(); rendre(); }); flux.addEventListener('groupe', () => { menu(); $('#verrouiller').hidden = false; rendre(true); compteurs(); }); rendre();
 
 /* ---------- fiches ---------- */
@@ -466,10 +475,10 @@ document.addEventListener('change', async e => {
   } catch (err) { toast(err.message, '', '--alert'); }
 });
 let tq; document.addEventListener('input', e => { if (e.target.matches('[data-q]')) { clearTimeout(tq); tq = setTimeout(() => { const { v, p } = route(); e.target.value ? p.set('q', e.target.value) : p.delete('q'); p.delete('page'); history.replaceState(null, '', `#${v}?${p}`); rendre(true); }, 300); } });
-$('#aller').addEventListener('submit', e => { e.preventDefault(); const v = $('#qg').value.trim(); if (!v) return; /^CVE-\d{4}-\d{4,7}$/i.test(v) ? ouvrir('cve', v) : location.hash = 'cve?jours=-1&q=' + encodeURIComponent(v); });
+$('#aller').addEventListener('submit', e => { e.preventDefault(); const v = $('#qg').value.trim(); if (!v) return; /^CVE-\d{4}-\d{4,7}$/i.test(v) ? ouvrir('cve', v) : location.hash = 'recherche?q=' + encodeURIComponent(v); });
 
 /* ---------- pays choisi pour toutes les pages ---------- */
-const DIT = { accueil: 'Tout ce qui suit concerne ce pays, sauf les outils et les systèmes.', cve: 'Failles signalées par le CERT de ce pays.', bulletins: 'Avis du CERT de ce pays. Microsoft, Cisco et les autres éditeurs publient pour le monde entier : ils sont masqués.', actus: 'Articles qui parlent de ce pays.', darkweb: 'Entreprises de ce pays.', outils: 'Cette page ne dépend pas du pays : tout reste affiché.', systemes: 'Cette page ne dépend pas du pays : tout reste affiché.' };
+const DIT = { recherche: 'Résultats de ce pays, sauf les outils.', accueil: 'Tout ce qui suit concerne ce pays, sauf les outils et les systèmes.', cve: 'Failles signalées par le CERT de ce pays.', bulletins: 'Avis du CERT de ce pays. Microsoft, Cisco et les autres éditeurs publient pour le monde entier : ils sont masqués.', actus: 'Articles qui parlent de ce pays.', darkweb: 'Entreprises de ce pays.', outils: 'Cette page ne dépend pas du pays : tout reste affiché.', systemes: 'Cette page ne dépend pas du pays : tout reste affiché.' };
 let paysCert = null;
 function rappelZone(v) {
   if (!ZONE || !DIT[v]) return ''; const sans = paysCert && !paysCert.includes(ZONE) && ['cve', 'bulletins'].includes(v);
