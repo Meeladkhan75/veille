@@ -1736,4 +1736,7 @@ export default [
   ["Revenir à la dernière heure","Back to the last hour"],
   ["Rien de nouveau ici dans la dernière heure.","Nothing new here in the last hour."],
   ["Dans ton parc ou non","In your inventory or not"],
+  ["Que le nouveau : 1 h","New only: 1 h"],
+  ["Que le nouveau : 24 h","New only: 24 h"],
+  ["Tri : colonne choisie","Sort: chosen column"],
 ];

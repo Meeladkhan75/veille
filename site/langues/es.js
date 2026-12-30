@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1736;
+export const taille = 1739;
 export default {
   0: "Vigilancia y respuesta",
   1: "Activar las notificaciones",
@@ -520,4 +520,7 @@ export default {
   1733: "Volver a la última hora",
   1734: "Nada nuevo aquí en la última hora.",
   1735: "En tu parque o no",
+  1736: "Solo lo nuevo: 1 h",
+  1737: "Solo lo nuevo: 24 h",
+  1738: "Orden: columna elegida",
 };

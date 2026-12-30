@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1736;
+export const taille = 1739;
 export default {
   0: "Pemantauan dan respons",
   1: "Aktifkan notifikasi",
@@ -510,4 +510,7 @@ export default {
   1733: "Kembali ke satu jam terakhir",
   1734: "Tidak ada yang baru di sini dalam satu jam terakhir.",
   1735: "Di inventaris Anda atau tidak",
+  1736: "Hanya yang baru: 1 jam",
+  1737: "Hanya yang baru: 24 jam",
+  1738: "Urutan: kolom pilihan",
 };
