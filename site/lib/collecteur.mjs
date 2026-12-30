@@ -4,12 +4,25 @@ import { dateIso, lireDate, cvesDe, annonceExploitation, estAttaque, cleVictime 
 import { paysDe } from './pays.mjs';
 import { natureDe } from './nature.mjs';
 
+/** Un article = une ligne. Même adresse, ou même titre à 4 jours près : c'est le même article, le premier arrivé reste.
+    Une source ajoutée à la main ne prend jamais la place d'une source commune : ceux qui ne la voient pas perdraient l'article. */
+const adresse = u => String(u).replace(/^https?:\/\/(www\.)?/i, '').replace(/[?&](utm_[a-z]+|at_[a-z]+|xtor)=[^&]*/gi, '').replace(/\/$/, ''), cleTitre = t => String(t).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
+const ajoutee = id => id.startsWith('perso-');
+export class Uniques {
+  constructor() { this.u = new Map(); this.t = new Map(); }
+  chercher(b) { const c = cleTitre(b.titre); return this.u.get(adresse(b.url)) ?? (c.length < 20 ? undefined : this.t.get(c)?.find(x => Math.abs(Date.parse(x.date) - Date.parse(b.date)) < 4 * 864e5)); }
+  poser(b) { const x = { id: b.id, date: b.date }, c = cleTitre(b.titre); this.u.set(adresse(b.url), x); if (!this.t.has(c)) this.t.set(c, []); this.t.get(c).push(x); }
+  oter(id) { for (const [k, x] of this.u) if (x.id === id) this.u.delete(k); for (const [k, l] of this.t) this.t.set(k, l.filter(x => x.id !== id)); }
+}
+const effacer = (m, id) => { m.exec('DELETE FROM bulletin_cve WHERE bulletin=?', id); m.exec('DELETE FROM bulletin WHERE id=?', id); };
+
 export class Collecteur {
   constructor(m, emettre, cle) {
     this.m = m; this.emettre = emettre; this.lireCle = cle;
     this.etat = new Map(); this.minuteurs = new Map(); this.actif = false;
     // Quand les règles de tri de la presse changent, les articles déjà reçus sont reclassés.
     if (m.reglage('tri_presse') !== 6) { m.transaction(() => { for (const b of m.tous(`SELECT id,genre,editeur,titre,resume FROM bulletin WHERE genre IN ('actu','cert','outil')`)) m.exec('UPDATE bulletin SET attaque=?, pays=?, nature=? WHERE id=?', b.genre === 'actu' && estAttaque(b.titre) ? 1 : 0, paysDe(b), natureDe(b), b.id); }); m.regler('tri_presse', 6); }
+    if (m.reglage('uniques') !== 1) { m.transaction(() => { const v = new Uniques(); for (const b of m.tous(`SELECT id,titre,url,date FROM bulletin WHERE genre='actu' ORDER BY id LIKE 'perso-%', vu, date, id`)) if (v.chercher(b)) effacer(m, b.id); else v.poser(b); }); m.regler('uniques', 1); }
     if (m.reglage('tri_parc') !== 1) { m.transaction(() => m.reclasserBulletins()); m.regler('tri_parc', 1); }
   }
   demarrer() {
@@ -95,6 +108,7 @@ export class Collecteur {
     if (s.filtre) liste = liste.filter(s.filtre);
     const maintenant = new Date().toISOString(), neufs = [];
     this.m.transaction(() => {
+      const vus = new Uniques(), unique = s.genre === 'actu' || ajoutee(s.id); if (unique) for (const b of this.m.tous(ajoutee(s.id) ? 'SELECT id,titre,url,date FROM bulletin' : `SELECT id,titre,url,date FROM bulletin WHERE genre='actu'`)) vus.poser(b);
       for (const b of liste) {
         if (!b.url) continue;
         // Certains flux ne citent pas les CVE : on garde celles lues une fois dans l'avis complet.
@@ -102,6 +116,7 @@ export class Collecteur {
         // Date illisible : on garde celle du premier passage plutôt que de la rajeunir à chaque lecture.
         const date = lireDate(b.date) ?? this.m.un('SELECT date FROM bulletin WHERE id=?', `${s.id}:${b.url}`)?.date ?? maintenant;
         const x = { id: `${s.id}:${b.url}`, genre: s.genre, editeur: b.editeur ?? s.nom, titre: b.titre, url: b.url, date, resume: b.resume, gravite: b.gravite ?? s.gravite, cves, attaque: s.genre === 'actu' && estAttaque(b.titre), vu: initial ? date : maintenant };
+        if (unique && !this.m.un('SELECT 1 n FROM bulletin WHERE id=?', x.id)) { const d = vus.chercher(x); if (d) { if (!ajoutee(d.id) || ajoutee(s.id)) continue; effacer(this.m, d.id); vus.oter(d.id); } vus.poser(x); }
         if (this.m.bulletin(x)) neufs.push(x);
         // L'éditeur ou le CERT annonce une exploitation : on marque la CVE, sauf si le texte en couvre beaucoup.
         if (['bulletin', 'cert'].includes(s.genre) && cves.length && cves.length <= 3 && annonceExploitation(`${b.titre}. ${b.resume}`))

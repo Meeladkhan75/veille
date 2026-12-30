@@ -55,7 +55,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '9f95114c2f'; let nouvelle = false;
+const VERSION = '132591487c'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -77,7 +77,7 @@ setInterval(quiEstLa, 60e3); document.addEventListener('visibilitychange', quiEs
 /** Partage : visible du propriétaire seulement. Le code d'une personne se revoit à la demande, et se masque en quittant la page. */
 addEventListener('hashchange', () => { montre = null; });
 let cree = null, montre = null, aCopier = localStorage.getItem('retrait') === 'oui'; const retrait = o => { aCopier = o; o ? localStorage.setItem('retrait', 'oui') : localStorage.removeItem('retrait'); }; const TYPES = { amis: 'Ami, sans mon parc', equipe: 'Collègue, voit mon parc', analyste: 'Analyste, voit aussi les sources' };
-const PAGES_ROLE = { accueil: 'Vue d’ensemble', cve: 'Failles et CVE', bulletins: 'Bulletins éditeurs', actus: 'Attaques et actualités', darkweb: 'Dark web', outils: 'Nouveautés outils', systemes: 'Systèmes', formation: 'S’entraîner', parc: 'Mon parc', sources: 'Sources', soc: 'Partie SOC (Alertes, Incidents)' };
+const PAGES_ROLE = { accueil: 'Vue d’ensemble', cve: 'Failles et CVE', bulletins: 'Bulletins éditeurs', actus: 'Attaques et presse', darkweb: 'Dark web', outils: 'Nouveautés outils', systemes: 'Systèmes', formation: 'S’entraîner', parc: 'Mon parc', sources: 'Sources', soc: 'Partie SOC (Alertes, Incidents)' };
 const VEILLE = ['accueil', 'cve', 'bulletins', 'actus', 'darkweb', 'outils', 'systemes', 'formation'];
 const POSSIBLE = { amis: [...VEILLE, 'sources', 'soc'], equipe: [...VEILLE, 'parc', 'sources', 'soc'], analyste: [...VEILLE, 'parc', 'sources', 'soc'] };
 export const DEFAUT = { amis: [...VEILLE], equipe: [...VEILLE, 'parc'], analyste: [...VEILLE, 'parc', 'sources'] };

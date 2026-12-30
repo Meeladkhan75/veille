@@ -1728,4 +1728,6 @@ export default [
   ["Revendiquées par les groupes, non vérifiées","Claimed by the groups, unverified"],
   ["Signalées par la CISA, les plus récentes d’abord","Reported by CISA, newest first"],
   ["Articles, entreprises et failles de ce pays.","Articles, companies and vulnerabilities for this country."],
+  ["Les articles qui annoncent une attaque, une fuite ou une alerte. Le reste est dans Presse","Articles reporting an attack, a leak or an alert. The rest is in Press"],
+  ["Attaques et presse","Attacks and press"],
 ];
