@@ -17,18 +17,23 @@ let nom = '', mesDroits = null;
 /** Le prénom de la personne invitée, fermé avec sa propre clé. Hors ligne, on garde le dernier connu. */
 async function lirePrenom(neuf) {
   if (!groupe()) { nom = ''; return; } if (neuf) await oublier('nom'); const g = await lire('nom'); nom = g?.n ?? ''; if (!version?.date || g?.d === version.date) return;
-  try { const r = await fetch(groupe() + '.noms.bin?' + encodeURIComponent(version.date), { cache: 'no-store', signal: AbortSignal.timeout(5e3) }); if (!r.ok) return; nom = await lireNom(moi.cle, new Uint8Array(await r.arrayBuffer())); await ecrire('nom', { n: nom, d: version.date }); } catch { /* hors ligne */ }
+  try { const r = await fetch(dePaquet(groupe() + '.noms.bin', version.date), { cache: 'no-store', signal: AbortSignal.timeout(5e3) }); if (!r.ok) return; nom = await lireNom(moi.cle, new Uint8Array(await r.arrayBuffer())); await ecrire('nom', { n: nom, d: version.date }); } catch { /* hors ligne */ }
 }
 
 async function lireMesDroits(neuf) {
   if (!groupe()) { mesDroits = null; return; } if (neuf) await oublier('mesdroits'); const g = await lire('mesdroits'); mesDroits = g?.r ?? null; if (!version?.date || g?.d === version.date) return;
-  try { const r = await fetch(groupe() + '.droits.bin?' + encodeURIComponent(version.date), { cache: 'no-store', signal: AbortSignal.timeout(5e3) }); if (!r.ok) return; const s = await lireDroits(moi.cle, new Uint8Array(await r.arrayBuffer())); mesDroits = s == null ? null : s.slice(1).split(',').filter(Boolean); await ecrire('mesdroits', { r: mesDroits, d: version.date }); } catch { /* hors ligne */ }
+  try { const r = await fetch(dePaquet(groupe() + '.droits.bin', version.date), { cache: 'no-store', signal: AbortSignal.timeout(5e3) }); if (!r.ok) return; const s = await lireDroits(moi.cle, new Uint8Array(await r.arrayBuffer())); mesDroits = s == null ? null : s.slice(1).split(',').filter(Boolean); await ecrire('mesdroits', { r: mesDroits, d: version.date }); } catch { /* hors ligne */ }
 }
-const enLigne = async () => { const r = await fetch('version.json', { cache: 'no-store' }); if (!r.ok) throw new Error('Site injoignable'); return r.json(); };
+/** GitHub garde une copie de chaque adresse 10 minutes et ignore ce qui suit le « ? ». La même adresse écrite autrement (v = %76) échappe à cette copie. n change l'écriture. */
+const frais = (nom, n) => { let i = 0; n = Math.floor(n) % (2 ** Math.min(20, nom.replace(/[^a-z]/g, '').length) - 1) + 1; return nom.replace(/[a-z]/g, c => (Math.floor(n / 2 ** i++) % 2 ? '%' + c.charCodeAt(0).toString(16) : c)); };
+const duMoment = nom => frais(nom, Date.now() / 5e3), dePaquet = (nom, date) => frais(nom, Date.parse(date) / 6e4);
+/** Fichier plus ancien que la version annoncée : la publication n'est pas finie partout. */
+const enRetard = (r, date) => { const d = Date.parse(r.headers.get('last-modified') ?? ''); return d > 0 && d + 2000 < Date.parse(date); };
+const enLigne = async () => { const r = await fetch(frais('version.json', Date.now() / 4e3), { cache: 'no-store' }); if (!r.ok) throw new Error('Site injoignable'); return r.json(); };
 async function charger(mdp) {
   const garde = await lire('cle'), f = mdp ? fichierDe(mdp) : garde?.f ?? 'donnees';
   let paquet = (await lire('paquetDe') ?? 'donnees') === f ? await lire('paquet') : null, v = null; try { v = await enLigne(); } catch { /* hors ligne : on garde la dernière version */ }
-  if (v && (!paquet || (await lire('version'))?.date !== v.date)) { try { const r = await fetch(f + '.bin?' + encodeURIComponent(v.date), { cache: 'no-store' }); if (r.status === 404 && f !== 'donnees') throw refus('Cet accès n’existe pas encore, ou il a été retiré.', 'mdp'); if (!r.ok) throw 0; paquet = new Uint8Array(await r.arrayBuffer()); } catch (e) { if (e?.code) throw e; v = null; } }
+  if (v && (!paquet || ((await lire('version'))?.date ?? '') < v.date)) { try { const r = await fetch(dePaquet(f + '.bin', v.date), { cache: 'no-store' }); if (r.status === 404 && f !== 'donnees') throw refus('Cet accès n’existe pas encore, ou il a été retiré.', 'mdp'); if (!r.ok || paquet && enRetard(r, v.date)) throw 0; paquet = new Uint8Array(await r.arrayBuffer()); } catch (e) { if (e?.code) throw e; if (m && !mdp) throw refus('', 'retard'); v = null; } }
   if (!paquet) throw refus('Les données ne sont pas encore prêtes, ou tu es hors ligne.', 'vide');
   const sel = selDe(paquet); let cle = null;
   if (mdp) cle = await deriver(mdp, sel); else if (garde && memes(garde.sel, sel)) cle = garde.cle;
@@ -64,7 +69,7 @@ const APPAREIL = [['iPhone', /iPhone/], ['iPad', /iPad/], ['Android', /Android/]
 async function prevenir(mdp) {
   if (!groupe()) return; if (mdp) await ecrire('aSignaler', await jeton(await deriverBrut(mdp, moi.sel)));
   const j = await lire('aSignaler'); if (!j) return;
-  const r = await fetch(groupe() + '.relais.bin', { cache: 'no-store' }); if (r.status === 404) return oublier('aSignaler'); if (!r.ok) return;
+  const r = await fetch(duMoment(groupe() + '.relais.bin'), { cache: 'no-store' }); if (r.status === 404) return oublier('aSignaler'); if (!r.ok) return;
   const u = new TextDecoder().decode(await ouvrirPour(moi.cle, new Uint8Array(await r.arrayBuffer()))); let a = await lire('appareil'); if (!a) await ecrire('appareil', a = crypto.randomUUID());
   if (await poster(u, { j, a, q: APPAREIL })) await oublier('aSignaler'); // sinon, nouvel essai à la prochaine ouverture
 }
@@ -72,7 +77,7 @@ async function prevenir(mdp) {
 let adresse = null;
 async function jeSuisLa() {
   if (!groupe()) return; const de = `${groupe()} ${version?.date}`;
-  if (adresse?.de !== de) { const r = await fetch(groupe() + '.relais.bin', { cache: 'no-store' }); if (!r.ok && r.status !== 404) return; adresse = { de, u: r.ok ? new TextDecoder().decode(await ouvrirPour(moi.cle, new Uint8Array(await r.arrayBuffer()))) : '' }; }
+  if (adresse?.de !== de) { const r = await fetch(duMoment(groupe() + '.relais.bin'), { cache: 'no-store' }); if (!r.ok && r.status !== 404) return; adresse = { de, u: r.ok ? new TextDecoder().decode(await ouvrirPour(moi.cle, new Uint8Array(await r.arrayBuffer()))) : '' }; }
   if (adresse.u) await poster(adresse.u, { p: await jetonPresence(moi.cle) });
 }
 async function quiEstLa() {
@@ -94,7 +99,7 @@ let tour = Promise.resolve();
 const synchro = (force, seul) => (tour = tour.catch(() => {}).then(async () => ({ ...await synchroniser(force, seul), signal: !!signalDe(await lireAcces())?.u })));
 async function synchroniser(force, seul) {
   proprio(); const cle = await cleGithub(); let publiee = null;
-  try { const r = await fetch('liste.bin', { cache: 'no-store', signal: AbortSignal.timeout(6e3) }); publiee = r.ok ? fusionner(await lireListe(moi.cle, new Uint8Array(await r.arrayBuffer()))) : r.status === 404 ? [] : null; } catch { /* hors ligne, ou liste d'un ancien mot de passe */ }
+  try { const r = await fetch(duMoment('liste.bin'), { cache: 'no-store', signal: AbortSignal.timeout(6e3) }); publiee = r.ok ? fusionner(await lireListe(moi.cle, new Uint8Array(await r.arrayBuffer()))) : r.status === 404 ? [] : null; } catch { /* hors ligne, ou liste d'un ancien mot de passe */ }
   const l = fusionner([...await lireAcces(), ...publiee ?? []]); await ecrireAcces(l); const u = signalDe(l)?.u; if (u) nommer(l, u).catch(() => {});
   const ajour = publiee && JSON.stringify(l) === JSON.stringify(publiee); if (!cle || ajour && !seul) return { cle: !!cle, ajour: !!ajour };
   if (!force && Date.now() - (await lire('envoi') ?? 0) < 4 * 60e3) return { cle: true, ajour: false };
@@ -128,8 +133,8 @@ const ACTIONS = {
   charger: async d => { try { const r = await charger(d.mdp); prevenir(d.mdp).catch(() => {}); return r; } catch (e) { if (e?.code === 'mdp' && !d.mdp && (await lire('cle'))?.f !== 'donnees') await vider(); throw e; } }, api: d => repondre(d.u, d.meth, d.corps),
   // Accès partagé retiré : l'application se ferme et efface ses données, même si elle était déjà ouverte.
   maj: async () => {
-    const v = await enLigne().catch(() => null); if (!v || v.date === version?.date) return { change: false, version: etat() };
-    try { await charger(); } catch (e) { if (e?.code === 'mdp' && groupe()) { await vider(); return { ferme: true }; } throw e; }
+    const v = await enLigne().catch(() => null); if (!v || v.date <= (version?.date ?? '')) return { change: false, version: etat() };
+    try { await charger(); } catch (e) { if (e?.code === 'retard') return { change: false, version: etat() }; if (e?.code === 'mdp' && groupe()) { await vider(); return { ferme: true }; } throw e; }
     prevenir().catch(() => {}); return { change: true, version: etat() };
   },
   oublier: () => vider(),
@@ -147,7 +152,7 @@ const ACTIONS = {
   retrouver: async d => {
     const l = await lireAcces(), n = String(d.nom ?? '').trim().slice(0, 40), mdp = String(d.mdp ?? '').trim(), t = fichierDe(mdp); if (!n) throw new Error('Écris d’abord un prénom.');
     if (t === 'donnees') throw new Error('Un mot de passe partagé commence par « amis- » ou « equipe- ».'); if (l.some(x => x.n?.toLowerCase() === n.toLowerCase())) throw new Error('Ce prénom est déjà dans la liste.');
-    const r = await fetch(t + '.bin', { cache: 'no-store' }).catch(() => null); if (!r?.ok) throw new Error('Vérification impossible pour l’instant. Réessaie en ligne.');
+    const r = await fetch(duMoment(t + '.bin'), { cache: 'no-store' }).catch(() => null); if (!r?.ok) throw new Error('Vérification impossible pour l’instant. Réessaie en ligne.');
     try { await ouvrirPour(await deriver(mdp, moi.sel), new Uint8Array(await r.arrayBuffer())); } catch { throw new Error('Ce mot de passe n’ouvre rien : il est mal copié, ou déjà retiré.'); }
     const i = (await Promise.all(Array.from({ length: PLACES }, (_, j) => mdpPlace(moi.cle, t, j)))).indexOf(mdp), x = { n, t, d: null, ...(i < 0 ? { k: btoa(Array.from(await deriverBrut(mdp, moi.sel), o => String.fromCharCode(o)).join('')) } : { i }) };
     const deja = l.find(y => y.n && y.t === t && (x.i === undefined ? y.k === x.k : y.i === x.i)); if (deja) throw new Error(`Ce mot de passe est déjà celui de ${deja.n}.`);

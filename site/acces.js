@@ -39,8 +39,9 @@ export const pasDe = () => version?.pas ?? 60;
 export const droitsDe = () => Object.fromEntries(Object.entries(version?.roles || {}).map(([k, r]) => [k, droitsComplets(r)]));
 export const mesDroitsDe = () => droitsComplets(version?.mesDroits ?? null);
 export const reglerDroitsPerso = (c, r) => demander('reglerDroitsPerso', { c, r });
-async function verifier() { await pret; const r = await demander('maj').catch(() => null); if (r?.ferme) { location.reload(); return; } if (!r?.change) return; version = r.version; presenter(); signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); if (retires.some(x => !x.fait)) demander('synchro').then(finir).catch(() => {}); }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 60e3);
+let verifie = false;
+async function verifier() { await pret; if (verifie) return; verifie = true; const r = await demander('maj').catch(() => null); verifie = false; if (r?.ferme) { location.reload(); return; } if (!r?.change) return; version = r.version; presenter(); signaler(['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil', 'source']); if (retires.some(x => !x.fait)) demander('synchro').then(finir).catch(() => {}); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); }); setInterval(() => { if (!document.hidden) verifier(); }, 5e3);
 
 /* ---------- menu latéral ---------- */
 {
@@ -56,7 +57,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '11d77dfab3'; let nouvelle = false;
+const VERSION = '3eba4e1378'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });

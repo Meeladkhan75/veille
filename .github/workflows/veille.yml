@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 25
     environment:
       name: github-pages
-      url: ${{ steps.site.outputs.page_url || steps.site2.outputs.page_url }}
+      url: ${{ steps.site2.outputs.page_url || 'https://meeladkhan75.github.io/veille/' }}
     steps:
       # Toujours la dernière version : une collecte qui a attendu son tour doit partir de la liste laissée par la précédente.
       - uses: actions/checkout@v7
@@ -59,16 +59,20 @@ jobs:
             git add acces.bin && git commit -qm "Liste des accès (chiffrée)"
             for i in 1 2 3; do git pull -q --rebase origin main && git push -q && exit 0; sleep 3; done; exit 1
           fi
-      - uses: actions/upload-pages-artifact@v5
+      - id: paquet
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
           retention-days: 1
       - id: site
-        uses: actions/deploy-pages@v5
+        run: node publier.mjs
         continue-on-error: true
-      # GitHub perd parfois le paquet qu'il vient de recevoir : on attend, on le renvoie sous un autre nom et on réessaie une fois.
+        env:
+          PAQUET: ${{ steps.paquet.outputs.artifact_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+      # Secours : la méthode officielle, avec un nouveau paquet.
       - if: steps.site.outcome == 'failure'
-        run: sleep 45
+        run: sleep 20
       - if: steps.site.outcome == 'failure'
         uses: actions/upload-pages-artifact@v5
         with:
