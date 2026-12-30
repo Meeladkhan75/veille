@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1730;
+export const taille = 1736;
 export default {
   0: "Giám sát và ứng phó",
   1: "Bật thông báo",
@@ -496,4 +496,10 @@ export default {
   1584: "Người mời bạn có thể thấy khi nào bạn trực tuyến",
   1601: "Nhà phân tích",
   1602: "Nhà phân tích, cũng thấy nguồn",
+  1730: "Đến trong một giờ qua",
+  1731: "Một giờ qua không có gì mới. Mới đến gần đây:",
+  1732: "Xem 24 giờ qua ({})",
+  1733: "Quay lại một giờ qua",
+  1734: "Không có gì mới ở đây trong một giờ qua.",
+  1735: "Có trong hệ thống của bạn hay không",
 };

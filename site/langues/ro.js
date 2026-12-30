@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1730;
+export const taille = 1736;
 export default {
   0: "Monitorizare și răspuns",
   1: "Activează notificările",
@@ -522,4 +522,10 @@ export default {
   1584: "Persoana care te-a invitat vede când ești online",
   1601: "Analist",
   1602: "Analist, vede și sursele",
+  1730: "Sosite în ultima oră",
+  1731: "Nimic de o oră. Ultimele sosiri:",
+  1732: "Vezi ultimele 24 de ore ({})",
+  1733: "Înapoi la ultima oră",
+  1734: "Nimic nou aici în ultima oră.",
+  1735: "În parcul tău sau nu",
 };

@@ -63,21 +63,23 @@ const NAT = { prep: ['À préparer', '--amber', 'Un arrêt ou un changement arri
 let jourEss = '';
 const TON = { alerte: '--alert', attention: '--amber', info: '--cyan' };
 /** Fil des arrivées. « Nouveau » : reçu depuis ta dernière visite ; la marque avance quand tu quittes l'écran. */
-let filG = '', filD = null, filVu = localStorage.getItem('filVu') ?? new Date(Date.now() - 36e5).toISOString(), filMax = filVu;
+let filG = '', filTout = false, filD = null, filVu = localStorage.getItem('filVu') ?? new Date(Date.now() - 36e5).toISOString(), filMax = filVu;
 document.addEventListener('visibilitychange', () => { if (document.hidden && filD) { filVu = filMax; localStorage.setItem('filVu', filVu); } }); addEventListener('pagehide', () => { if (filD) localStorage.setItem('filVu', filMax); });
 const FIL = { chaud: ['Exploitées', '--alert', 'cve?exploite=1&nouveau=1'], cve: ['Failles', '--amber', 'cve?nouveau=1&tri=date'], bulletins: ['Bulletins et CERT', '--blue', 'bulletins?nouveau=1'], actus: ['Presse', '--cyan', 'presse?nouveau=1'], darkweb: ['Dark web', '--vio', 'darkweb?nouveau=1'], outils: ['Outils', '--mint', 'outils?nouveau=1'] };
 const blocFil = a => {
   filD = a; const ouvert = k => !fermee(k === 'chaud' ? 'cve' : k), K = Object.keys(FIL).filter(ouvert); if (filG && !K.includes(filG)) filG = '';
-  const cle = x => x.cve ?? x.bul ?? x.vic, tri = (x, y) => y.t.slice(0, 16).localeCompare(x.t.slice(0, 16)) || String(y.d).localeCompare(String(x.d)), h24 = new Date(Date.now() - 864e5).toISOString();
-  // « Tout » : les failles exploitées du jour d'abord, puis le reste par heure d'arrivée, sans qu'une seule source prenne toute la place.
-  const haut = ouvert('cve') ? a.chaud.filter(x => x.t >= h24).slice(0, 8) : [], reste = [...(ouvert('cve') ? [a.fort.slice(0, 4)] : []), ...['bulletins', 'actus', 'darkweb', 'outils'].filter(ouvert).map(k => a[k].slice(0, 4))].flat().sort(tri).slice(0, 16 - haut.length), l = filG ? a[filG] : [...haut, ...reste];
-  for (const x of Object.keys(FIL).flatMap(k => a[k])) if (x.t > filMax) filMax = x.t; const neuf = l.filter(x => x.t > filVu).length, total = K.filter(k => k !== 'chaud').reduce((s, k) => s + a.n[k], 0);
+  const cle = x => x.cve ?? x.bul ?? x.vic, tri = (x, y) => y.t.slice(0, 16).localeCompare(x.t.slice(0, 16)) || String(y.d).localeCompare(String(x.d)), il = ms => new Date(Date.now() - ms).toISOString(), K1 = K.filter(k => k !== 'chaud');
+  // D'office : tout ce qui est arrivé dans la dernière heure. Rien depuis une heure : l'heure qui se termine à la dernière arrivée. Le bouton montre les 24 heures.
+  const der = K1.flatMap(k => a[k]).reduce((s, x) => (x.t > s ? x.t : s), ''), vieux = der < il(36e5), des = filTout ? il(864e5) : vieux && der ? new Date(Date.parse(der) - 36e5).toISOString() : il(36e5), L = Object.fromEntries(K.map(k => [k, a[k].filter(x => x.t >= des)]));
+  // Ordre de « Tout » : exploitées, puis presse, bulletins, dark web, outils et failles graves, puis les autres failles.
+  const rang = x => (!x.cve ? 1 : x.x ? 0 : x.p <= 2 || x.cvss >= 9 ? 1 : 2), l = filG ? L[filG] : K1.flatMap(k => L[k]).sort((x, y) => rang(x) - rang(y) || tri(x, y));
+  for (const x of Object.keys(FIL).flatMap(k => a[k])) if (x.t > filMax) filMax = x.t; const neuf = l.filter(x => x.t > filVu).length, total = K1.reduce((s, k) => s + L[k].length, 0), jour = K1.reduce((s, k) => s + a.n[k], 0);
   const info = x => [x.cve, x.qui && (x.vic ? `Revendiquée par ${x.qui}` : x.qui), x.vic && x.pays && pays(x.pays), x.vic && 'Non vérifié', x.cvss && `CVSS ${String(x.cvss).replace('.', ',')}`, !ami() && x.cve && (x.parc ? 'Dans ton parc' : 'Hors de ton parc')].filter(Boolean);
   const tag = x => (x.cve ? (x.x ? pill('Exploitée', '--alert') : pill(x.cvss >= 9 ? 'Critique' : 'Faille', '--amber')) : x.g === 'bulletins' && x.grave ? pill('Bulletin grave', '--alert') : pill({ bulletins: 'Bulletin', actus: 'Presse', darkweb: 'Dark web', outils: 'Outil' }[x.g], FIL[x.g][1]));
-  return `<section class="fil" id="fil"><div class="filh"><span><i class="dir"></i>Vient d’arriver</span><span class="muted">${neuf ? `<b class="nf">${neuf} depuis ta dernière visite</b>` : 'Rien de plus depuis ta dernière visite'}</span></div>
-    <div class="jrs"><button class="chip" data-fil="" aria-pressed="${!filG}">Tout <b>${nb(total)}</b></button>${K.map(k => `<button class="chip" data-fil="${k}" aria-pressed="${filG === k}"><span class="pt" style="--c:var(${FIL[k][1]})"></span> ${FIL[k][0]} <b>${nb(a.n[k])}</b></button>`).join('')}</div>
-    <div class="fils">${l.map(x => `<button class="li${x.t > filVu ? ' neuf' : ''}" data-${x.cve ? 'cve' : x.bul ? 'bul' : 'vic'}="${esc(cle(x))}">${tag(x)}<span><b>${esc(x.titre)}</b><small>${info(x).map(i => `<span>${esc(i)}</span>`).join('')}</small></span><time data-il="${esc(x.t)}">${ilya(x.t)}</time></button>`).join('') || vide('Rien de nouveau ici en 48 heures.')}</div>
-    <div class="filb"><span class="muted">Compteurs : reçu en 24 heures, dans ton parc ou non</span>${filG ? `<a href="#${FIL[filG][2]}">Tout voir</a>` : ''}</div></section>`;
+  return `<section class="fil" id="fil"><div class="filh"><span><i class="dir"></i>${filTout ? 'Vient d’arriver' : vieux ? 'Rien depuis une heure. Les dernières arrivées :' : 'Arrivé dans la dernière heure'}</span><span class="muted">${neuf ? `<b class="nf">${neuf} depuis ta dernière visite</b>` : 'Rien de plus depuis ta dernière visite'}</span></div>
+    <div class="jrs"><button class="chip" data-fil="" aria-pressed="${!filG}">Tout <b>${nb(total)}</b></button>${K.map(k => `<button class="chip" data-fil="${k}" aria-pressed="${filG === k}"><span class="pt" style="--c:var(${FIL[k][1]})"></span> ${FIL[k][0]} <b>${nb(L[k].length)}</b></button>`).join('')}</div>
+    <div class="fils">${l.map(x => `<button class="li${x.t > filVu ? ' neuf' : ''}" data-${x.cve ? 'cve' : x.bul ? 'bul' : 'vic'}="${esc(cle(x))}">${tag(x)}<span><b>${esc(x.titre)}</b><small>${info(x).map(i => `<span>${esc(i)}</span>`).join('')}</small></span><time data-il="${esc(x.t)}">${ilya(x.t)}</time></button>`).join('') || vide('Rien de nouveau ici dans la dernière heure.')}</div><button class="btn plus" data-filtout>${filTout ? 'Revenir à la dernière heure' : `Voir les 24 heures (${nb(jour)})`}</button>
+    <div class="filb"><span class="muted">Dans ton parc ou non</span>${filG ? `<a href="#${FIL[filG][2]}">Tout voir</a>` : ''}</div></section>`;
 };
 setInterval(() => { for (const t of document.querySelectorAll('[data-il]')) t.textContent = ilya(t.dataset.il); }, 30e3);
 /** Depuis quand une faille attend : la liste des urgences ne bouge que quand tu en traites une. */
@@ -458,6 +460,7 @@ document.addEventListener('click', async e => {
     if ((b = x('[data-ex]'))) { iocTexte = EXEMPLES[b.dataset.ex].x; iocRes = await api('ioc/analyser', { corps: { texte: iocTexte } }); return rendre(); }
     if (x('[data-monde]')) return choisirZone('');
     if (x('[data-raz]')) { versListe = true; return void (location.hash = route().v); }
+    if (x('[data-filtout]')) { filTout = !filTout; filG = ''; $('#fil').outerHTML = blocFil(filD); if (!filTout) $('#fil').scrollIntoView({ block: 'start' }); return; }
     if ((b = x('[data-fil]'))) { filG = b.dataset.fil; return void ($('#fil').outerHTML = blocFil(filD)); }
     if ((b = x('[data-ej]'))) { jourEss = b.dataset.ej; const d = $('#ess'), pg = d.dataset.pg, l = await lireEss(pg); return void ($('#ess').outerHTML = blocEss(l, pg)); }
     if ((b = x('[data-lus]'))) { const { v, p } = route(); p.delete('page'); b.disabled = true; const r = await api('lu/liste', { corps: { page: v, filtre: String(p), zone: ZONE || undefined } }); toast(`${nb(r.n)} marqués comme lus`, 'Clique ici pour annuler', '--mint', async () => { await api('lu/annuler', { corps: { quand: r.quand } }); rendre(true); compteurs(); }); compteurs(); return rendre(true); }

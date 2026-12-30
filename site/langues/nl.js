@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1730;
+export const taille = 1736;
 export default {
   0: "Bewaking en reactie",
   1: "Meldingen inschakelen",
@@ -543,4 +543,10 @@ export default {
   1584: "De persoon die je heeft uitgenodigd, ziet wanneer je online bent",
   1601: "Analist",
   1602: "Analist, ziet ook de bronnen",
+  1730: "Binnengekomen in het laatste uur",
+  1731: "Al een uur niets. Laatst binnengekomen:",
+  1732: "Laatste 24 uur bekijken ({})",
+  1733: "Terug naar het laatste uur",
+  1734: "Hier niets nieuws in het laatste uur.",
+  1735: "In je park of niet",
 };

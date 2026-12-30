@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1730;
+export const taille = 1736;
 export default {
   0: "Моніторинг і реагування",
   1: "Увімкнути сповіщення",
@@ -476,4 +476,10 @@ export default {
   1584: "Людина, яка вас запросила, бачить, коли ви в мережі",
   1601: "Аналітик",
   1602: "Аналітик, також бачить джерела",
+  1730: "Надійшло за останню годину",
+  1731: "За годину нічого нового. Останні надходження:",
+  1732: "Показати за 24 години ({})",
+  1733: "Повернутися до останньої години",
+  1734: "За останню годину тут нічого нового.",
+  1735: "У вашому парку чи ні",
 };

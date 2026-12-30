@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1730;
+export const taille = 1736;
 export default {
   0: "监测与响应",
   1: "开启通知",
@@ -451,4 +451,10 @@ export default {
   1584: "邀请你的人可以看到你何时在线",
   1601: "分析员",
   1602: "分析员，也能看到来源",
+  1730: "最近一小时到达",
+  1731: "一小时内没有新内容。最近到达：",
+  1732: "查看最近 24 小时（{}）",
+  1733: "返回最近一小时",
+  1734: "最近一小时这里没有新内容。",
+  1735: "无论是否在你的资产中",
 };

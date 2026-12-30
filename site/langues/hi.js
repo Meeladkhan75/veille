@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1730;
+export const taille = 1736;
 export default {
   0: "निगरानी और प्रतिक्रिया",
   1: "सूचनाएँ चालू करें",
@@ -425,4 +425,10 @@ export default {
   1584: "आपको आमंत्रित करने वाला व्यक्ति देख सकता है कि आप कब ऑनलाइन हैं",
   1601: "विश्लेषक",
   1602: "विश्लेषक, स्रोत भी देखता है",
+  1730: "पिछले एक घंटे में आया",
+  1731: "एक घंटे से कुछ नया नहीं। हाल में आया:",
+  1732: "पिछले 24 घंटे देखें ({})",
+  1733: "पिछले घंटे पर लौटें",
+  1734: "पिछले घंटे में यहाँ कुछ नया नहीं।",
+  1735: "आपके उपकरणों में हो या नहीं",
 };

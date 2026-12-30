@@ -1730,4 +1730,10 @@ export default [
   ["Articles, entreprises et failles de ce pays.","Articles, companies and vulnerabilities for this country."],
   ["Les articles qui annoncent une attaque, une fuite ou une alerte. Le reste est dans Presse","Articles reporting an attack, a leak or an alert. The rest is in Press"],
   ["Attaques et presse","Attacks and press"],
+  ["Arrivé dans la dernière heure","Arrived in the last hour"],
+  ["Rien depuis une heure. Les dernières arrivées :","Nothing for an hour. Latest arrivals:"],
+  ["Voir les 24 heures ({#})","See the last 24 hours ({})"],
+  ["Revenir à la dernière heure","Back to the last hour"],
+  ["Rien de nouveau ici dans la dernière heure.","Nothing new here in the last hour."],
+  ["Dans ton parc ou non","In your inventory or not"],
 ];
