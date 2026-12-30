@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 25
     environment:
       name: github-pages
-      url: ${{ steps.site.outputs.page_url }}
+      url: ${{ steps.site.outputs.page_url || steps.site2.outputs.page_url }}
     steps:
       # Toujours la dernière version : une collecte qui a attendu son tour doit partir de la liste laissée par la précédente.
       - uses: actions/checkout@v7
@@ -65,6 +65,21 @@ jobs:
           retention-days: 1
       - id: site
         uses: actions/deploy-pages@v5
+        continue-on-error: true
+      # GitHub perd parfois le paquet qu'il vient de recevoir : on attend, on le renvoie sous un autre nom et on réessaie une fois.
+      - if: steps.site.outcome == 'failure'
+        run: sleep 45
+      - if: steps.site.outcome == 'failure'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          name: github-pages-2
+          path: site
+          retention-days: 1
+      - id: site2
+        if: steps.site.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-2
       # GitHub coupe les tâches planifiées après 60 jours sans activité : une trace par mois suffit.
       - run: |
           if [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 2592000 ]; then
