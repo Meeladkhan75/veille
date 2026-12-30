@@ -176,6 +176,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     bulletins: () => { const jours = joursDe(14), n = (j, plus = '') => m.un(`SELECT count(*) n FROM bulletin WHERE genre IN ('bulletin','cert') AND date>=?${plus}`, j).n; return { jours, jour: n(jours[13]), semaine: n(jours[7]), parc: n(jours[7], ' AND parc IS NOT NULL'), depuis: jours[7],
       lire: m.tous(`SELECT id,editeur,titre,date,gravite,parc FROM bulletin WHERE genre IN ('bulletin','cert') AND parc IS NOT NULL AND lower(gravite) IN ('exploitée','critique','critical','alerte') AND date>=? ORDER BY lower(gravite)='alerte' DESC, lower(gravite)='exploitée' DESC, date DESC LIMIT 5`, jours[0]), cases: m.tous(`SELECT editeur nom, substr(date,1,10) j, count(*) n FROM bulletin WHERE genre IN ('bulletin','cert') AND date>=? GROUP BY 1,2`, jours[0]) }; },
     actus: () => { const jours = joursDe(14); return { jours, cases: m.tous(`SELECT editeur nom, substr(date,1,10) j, count(*) n FROM bulletin WHERE genre='actu' AND date>=? GROUP BY 1,2`, jours[0]), parc: m.tous(`SELECT parc FROM bulletin WHERE genre='actu' AND parc IS NOT NULL AND date>=?`, depuis(30)).flatMap(x => x.parc.split('|')).reduce((o, k) => ({ ...o, [k]: (o[k] ?? 0) + 1 }), {}) }; },
+    ransomware: () => { const jours = joursDe(14), l = m.tous(`SELECT editeur, substr(date,1,10) j FROM bulletin WHERE genre='actu' AND ${RANCON} AND date>=?`, jours[0]), medias = new Map(); for (const x of l) medias.set(x.editeur, (medias.get(x.editeur) ?? 0) + 1); return { jours: jours.map(j => ({ j, n: l.filter(x => x.j === j).length })), medias: [...medias].map(([nom, n]) => ({ nom, n })).sort((a, b) => b.n - a.n), semaine: l.filter(x => x.j >= jours[7]).length }; },
     darkweb: () => { const jours = joursDe(30), c = new Map(m.tous('SELECT substr(date,1,10) j, count(*) n FROM victime WHERE date>=? GROUP BY 1', jours[0]).map(x => [x.j, x.n])), d = m.un('SELECT min(date) d FROM main.victime').d?.slice(0, 10);
       return { jours: jours.filter(j => d && j >= d).map(j => ({ j, n: c.get(j) ?? 0 })), groupes: m.tous('SELECT groupe nom, count(*) n FROM victime WHERE date>=? GROUP BY lower(groupe) ORDER BY 2 DESC LIMIT 14', depuis(30)) }; },
     outils: () => { const jours = joursDe(14), l = m.tous(`SELECT editeur nom, substr(date,1,10) j, nature k, count(*) n FROM bulletin WHERE genre='outil' AND date>=? GROUP BY 1,2,3`, jours[0]), vide = Object.fromEntries(Object.keys(NATURES).map(k => [k, 0])), par = new Map(jours.map(j => [j, { j, ...vide }])); for (const x of l) if (x.k) { const e = par.get(x.j); if (e) e[x.k] += x.n; }
@@ -282,6 +283,8 @@ export function creerApi(m, { col, cle, emettre, requete }) {
       incidents: m.tous(`SELECT i.id,i.titre,i.statut FROM incident i, json_each(i.cves) j WHERE j.value=?`, id) };
   }
 
+  /** Un article parle de ransomware si son titre ou son résumé le dit. */
+  const RANCON = ['ransom', 'rançon', 'rancon'].map(x => `titre||' '||resume LIKE '%${x}%'`).join(' OR ').replace(/^.*$/, '($&)');
   function filtreBul(p) {
     const w = ['1=1'], a = [];
     const g = p.get('genre'); if (g === 'avis') w.push(`genre IN ('bulletin','cert')`); else if (g) { w.push('genre=?'); a.push(g); }
@@ -289,6 +292,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     if (p.get('parc') === '1') w.push('parc IS NOT NULL');
     if (p.get('cert') === '1') w.push(`genre='cert'`);
     if (p.get('attaque') === '1') w.push('attaque=1');
+    if (p.get('rancon') === '1') w.push(RANCON);
     if (p.get('nonlu') === '1') w.push(NL.bul);
     if (unPays(p)) { w.push('instr(pays,?)>0'); a.push(`|${unPays(p)}|`); }
     if (p.get('nouveau') === '1') { w.push('vu>=?'); a.push(depuis(1)); }
@@ -424,7 +428,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
   }
 
   // ---------- Compteurs des filtres et suivi de lecture ----------
-  const LISTES = { cve: [filtreCve, DE, 'c.id', EVT, { nonlu: '1', nouveau: '1', exploite: '1', parc: '1', critique: '1', sans: '1', rancon: '1', statut: 'ouvert' }], bul: [filtreBul, 'FROM bulletin', 'id', 'vu', { nonlu: '1', nouveau: '1', exploite: '1', grave: '1', parc: '1', attaque: '1', corrige: '1', nature: 'prep' }], vic: [filtreVic, 'FROM victime', 'id', 'vu', { nonlu: '1', nouveau: '1' }] };
+  const LISTES = { cve: [filtreCve, DE, 'c.id', EVT, { nonlu: '1', nouveau: '1', exploite: '1', parc: '1', critique: '1', sans: '1', rancon: '1', statut: 'ouvert' }], bul: [filtreBul, 'FROM bulletin', 'id', 'vu', { nonlu: '1', nouveau: '1', exploite: '1', grave: '1', parc: '1', attaque: '1', corrige: '1', nature: 'prep', rancon: '1' }], vic: [filtreVic, 'FROM victime', 'id', 'vu', { nonlu: '1', nouveau: '1' }] };
   const combien = (g, p) => { const [f, de] = LISTES[g], [ou, a] = f(p); return m.un(`SELECT count(*) n ${de} WHERE ${ou}`, ...a).n; };
   /** Pour chaque filtre : combien de résultats si on l'ajoute à ceux déjà choisis. */
   function compter(g, p) { return Object.fromEntries(Object.entries(LISTES[g][4]).map(([k, v]) => { const q = new URLSearchParams(p); q.set(k, v); return [k, combien(g, q)]; })); }
@@ -435,8 +439,8 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     const [, de] = LISTES[g], [ou, a] = LISTES[g][0](q), c = new Map(); for (const x of m.tous(`SELECT pays, count(*) n ${de} WHERE ${ou} AND pays IS NOT NULL GROUP BY pays`, ...a)) for (const k of x.pays.split('|').filter(Boolean)) c.set(k, (c.get(k) ?? 0) + x.n);
     return [...c].map(([k, n]) => ({ k, n })).sort((a, b) => b.n - a.n);
   }
-  const GENRES = { bulletins: 'avis', actus: 'actu', outils: 'outil' }, listeDe = { cve: 'cve', bulletins: 'bul', actus: 'bul', outils: 'bul', darkweb: 'vic' };
-  const parametres = (page, f) => { const p = new URLSearchParams(f); if (GENRES[page]) p.set('genre', GENRES[page]); return p; };
+  const GENRES = { bulletins: 'avis', actus: 'actu', presse: 'actu', ransomware: 'actu', outils: 'outil' }, listeDe = { cve: 'cve', bulletins: 'bul', actus: 'bul', presse: 'bul', ransomware: 'bul', outils: 'bul', darkweb: 'vic' };
+  const parametres = (page, f) => { const p = new URLSearchParams(f); if (GENRES[page]) p.set('genre', GENRES[page]); if (page === 'ransomware') p.set('rancon', '1'); return p; };
   /** Barre du haut : le même mot cherché dans chaque section, avec le nombre exact et les premiers résultats. */
   function recherche(q, pages) {
     q = (q ?? '').trim().slice(0, 100); if (!q) return [];
@@ -447,7 +451,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     });
   }
   /** Ce qui compte et n'a pas été ouvert. Le filtre renvoyé ouvre exactement cette liste. */
-  const nonLus = () => Object.entries({ cve: 'nonlu=1&prio=2', bulletins: 'nonlu=1&parc=1', actus: 'nonlu=1&attaque=1', outils: 'nonlu=1', darkweb: 'nonlu=1' }).map(([page, f]) => ({ page, f, n: combien(listeDe[page], parametres(page, f)) }));
+  const nonLus = () => Object.entries({ cve: 'nonlu=1&prio=2', bulletins: 'nonlu=1&parc=1', actus: 'nonlu=1&attaque=1', outils: 'nonlu=1', darkweb: 'nonlu=1', presse: 'nonlu=1', ransomware: 'nonlu=1' }).map(([page, f]) => ({ page, f, n: combien(listeDe[page], parametres(page, f)) }));
   function marquerLu(g, ou, a) { const [, de, id, evt] = LISTES[g], quand = maintenant(); return { quand, n: Number(m.exec(`INSERT OR REPLACE INTO lu SELECT '${g}:'||${id}, ${evt}, ? ${de} WHERE ${ou}`, quand, ...a).changes) }; }
 
   // ---------- L'essentiel du jour : des faits assemblés par règles fixes, chacun ouvre sa liste ou sa fiche ----------
@@ -546,7 +550,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     ['GET', /^\/api\/sante$/, () => ({ app: 'veille-soc' })],
     ['GET', /^\/api\/accueil$/, parZone(() => accueil())],
     ['GET', /^\/api\/graphes$/, parZone(() => graphes())],
-    ['GET', /^\/api\/graphes\/(cve|bulletins|actus|darkweb|outils|alertes|incidents)$/, a => (a.x[1] === 'outils' ? PAGES.outils() : parZone(({ x }) => PAGES[x[1]]())(a))],
+    ['GET', /^\/api\/graphes\/(cve|bulletins|actus|ransomware|darkweb|outils|alertes|incidents)$/, a => (a.x[1] === 'outils' ? PAGES.outils() : parZone(({ x }) => PAGES[x[1]]())(a))],
     ['GET', /^\/api\/cve$/, parZone(({ p }) => listeCve(p))],
     ['GET', /^\/api\/cve\/([\w-]+)$/, ({ x }) => ficheCve(x[1])],
     ['POST', /^\/api\/cve\/([\w-]+)\/triage$/, ({ x, b }) => { m.exec('INSERT INTO triage VALUES(?,?,?,?) ON CONFLICT(cve) DO UPDATE SET statut=excluded.statut,note=excluded.note,maj=excluded.maj', x[1].toUpperCase(), borne(b.statut, TRIAGE, 'a_traiter'), chaine(b.note, 5000), maintenant()); emettre('maj', { quoi: 'cve' }); return ficheCve(x[1]); }],
