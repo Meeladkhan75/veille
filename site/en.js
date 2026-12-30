@@ -1690,4 +1690,11 @@ export default [
   ["Voir les {#} résultats","See all {} results"],
   ["Rien dans :","Nothing in:"],
   ["Résultats de ce pays, sauf les outils.","Results for this country, except tools."],
+  ["{} : {#} failles et {#} publications trouvées","{1}: {2} vulnerabilities and {3} publications found"],
+  ["{} : rien trouvé pour l’instant. Vérifie l’orthographe du terme","{}: nothing found yet. Check the spelling of the term"],
+  ["Si vide : le nom du produit","If empty: the product name"],
+  ["Dernière faille le {}","Last vulnerability on {}"],
+  ["Dernières failles connues","Latest known vulnerabilities"],
+  ["Aucune faille connue.","No known vulnerability."],
+  ["endoflife.date (nouvelles versions)","endoflife.date (new versions)"],
 ];

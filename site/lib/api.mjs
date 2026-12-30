@@ -190,12 +190,13 @@ export function creerApi(m, { col, cle, emettre, requete }) {
   // ---------- Équipements : tout ce que la base sait sur un produit du parc ----------
   const concerne = nom => { const f = OUTILS[nom] ?? []; return [`(('|'||COALESCE(parc,'')||'|') LIKE ? ESCAPE '\\'${f.length ? ` OR editeur IN (${f.map(() => '?')})` : ''})`, [`%|${nom.replace(/[\\%_]/g, '\\$&')}|%`, ...f]]; };
   function equipements() {
+    const der = new Map(); for (const x of m.tous('SELECT parc,date_ref d FROM cve WHERE parc IS NOT NULL')) for (const k of x.parc.split('|')) if (!(der.get(k) >= x.d)) der.set(k, x.d);
     const cve = new Map(compterParc(30).map(x => [x.nom, x])), t = Date.now(), bul = new Map();
     for (const b of m.tous(`SELECT parc FROM bulletin WHERE genre IN ('bulletin','cert') AND parc IS NOT NULL AND date>=?`, depuis(30))) for (const k of b.parc.split('|')) bul.set(k, (bul.get(k) ?? 0) + 1);
     const news = m.tous(`SELECT id,editeur,titre,date,parc FROM bulletin WHERE genre='outil' ORDER BY date DESC`).map(x => ({ ...x, p: x.parc?.split('|') ?? [], s: Math.floor((t - Date.parse(x.date)) / (7 * JOUR)) }));
     return m.parc().filter(e => e.actif !== false).map(e => {
       const f = OUTILS[e.nom] ?? [], l = news.filter(x => x.p.includes(e.nom) || f.includes(x.editeur)), c = cve.get(e.nom) ?? {}, semaines = Array(12).fill(0); for (const x of l) if (x.s < 12) semaines[x.s]++;
-      return { nom: e.nom, outil: Object.hasOwn(OUTILS, e.nom), flux: f.length > 0, semaines, nouveautes: semaines.reduce((s, n) => s + n, 0), derniere: l[0] && { id: l[0].id, titre: l[0].titre, date: l[0].date }, bulletins: bul.get(e.nom) ?? 0, cve: c.total ?? 0, critiques: c.critiques ?? 0, exploitees: c.exploitees ?? 0 };
+      return { nom: e.nom, outil: Object.hasOwn(OUTILS, e.nom), flux: f.length > 0, semaines, nouveautes: semaines.reduce((s, n) => s + n, 0), derniere: l[0] && { id: l[0].id, titre: l[0].titre, date: l[0].date }, bulletins: bul.get(e.nom) ?? 0, cve: c.total ?? 0, critiques: c.critiques ?? 0, exploitees: c.exploitees ?? 0, derCve: der.get(e.nom) ?? null };
     });
   }
   /** Pour chaque version de Windows et d'Exchange : le dernier correctif de sécurité et les failles qu'il ferme (données Microsoft, 90 jours). */
@@ -220,7 +221,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
   function equipement(nom) {
     const e = equipements().find(x => x.nom === nom); if (!e) throw new Erreur(404, 'Équipement absent de ton parc');
     const [ou, a] = concerne(nom), l = (g, n) => m.tous(`SELECT id,editeur,titre,url,date,gravite${g.includes('outil') ? ',resume' : ''} FROM bulletin WHERE ${g} AND ${ou} ORDER BY date DESC LIMIT ${n}`, ...a);
-    return { ...e, versions: correctifsMs().filter(x => x.parc?.split('|').includes(nom)), news: l(`genre='outil'`, 12).map(({ resume, ...b }) => ({ ...b, versions: versionsCitees(`${b.titre} ${resume}`) })), avis: l(`genre IN ('bulletin','cert')`, 10), presse: l(`genre='actu'`, 6), cves: m.tous(`SELECT ${COLS} ${DE} WHERE ('|'||c.parc||'|') LIKE ? ESCAPE '\\' AND c.date_ref>=? ORDER BY c.priorite, c.cvss DESC, c.date_ref DESC LIMIT 10`, a[0], depuis(30)).map(allege) };
+    return { ...e, versions: correctifsMs().filter(x => x.parc?.split('|').includes(nom)), news: l(`genre='outil'`, 12).map(({ resume, ...b }) => ({ ...b, versions: versionsCitees(`${b.titre} ${resume}`) })), avis: l(`genre IN ('bulletin','cert')`, 10), presse: l(`genre='actu'`, 6), cves: m.tous(`SELECT ${COLS} ${DE} WHERE ('|'||c.parc||'|') LIKE ? ESCAPE '\\' AND c.date_ref>=? ORDER BY ${e.cve ? '' : 'substr(c.date_ref,1,10) DESC, '}c.priorite, c.cvss DESC, c.date_ref DESC LIMIT 10`, a[0], e.cve ? depuis(30) : '').map(allege) };
   }
 
   // ---------- Systèmes ----------
@@ -562,7 +563,11 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     ['POST', /^\/api\/sources\/tout$/, () => { col.toutRelancer(); return {}; }],
     ['POST', /^\/api\/sources\/([\w-]+)$/, ({ x }) => { if (!col.relancer(x[1])) throw new Erreur(404, 'Source inconnue'); return {}; }],
     ['GET', /^\/api\/parc$/, () => ({ parc: m.parc(), comptes: compterParc(30), equipements: equipements() })],
-    ['PUT', /^\/api\/parc$/, ({ b }) => { if (!Array.isArray(b.parc) || b.parc.length > 300) throw new Erreur(400, 'Liste invalide'); m.definirParc(b.parc.map(e => ({ nom: chaine(e.nom, 60).replaceAll('|', '/').trim(), termes: [].concat(e.termes ?? []).map(t => chaine(t, 80).trim()).filter(Boolean).slice(0, 20), actif: e.actif !== false })).filter(e => e.nom && e.termes.length)); emettre('maj', { quoi: 'cve' }); return { parc: m.parc(), comptes: compterParc(30) }; }],
+    ['PUT', /^\/api\/parc$/, ({ b }) => { if (!Array.isArray(b.parc) || b.parc.length > 300) throw new Erreur(400, 'Liste invalide'); const avant = new Set(m.parc().filter(e => e.actif !== false).map(e => e.nom));
+      // Un produit sans terme est cherché par son nom : il n'est jamais écarté en silence.
+      m.definirParc(b.parc.map(e => { const t = [].concat(e.termes ?? []).map(t => chaine(t, 80).trim()).filter(Boolean).slice(0, 20), nom = chaine(e.nom, 60).replaceAll('|', '/').trim() || (t[0] ?? '').slice(0, 60).replaceAll('|', '/'); return { nom, termes: t.length ? t : [nom], actif: e.actif !== false }; }).filter(e => e.nom)); emettre('maj', { quoi: 'cve' }); if (col.actif) col.relancer('versions');
+      const combien = (t, nom) => m.un(`SELECT count(*) n FROM ${t} WHERE ('|'||parc||'|') LIKE ? ESCAPE '\\'`, `%|${nom.replace(/[\\%_]/g, '\\$&')}|%`).n;
+      return { parc: m.parc(), comptes: compterParc(30), ajoutes: m.parc().filter(e => e.actif !== false && !avant.has(e.nom)).slice(0, 5).map(e => ({ nom: e.nom, cve: combien('cve', e.nom), bulletins: combien('bulletin', e.nom) })) }; }],
     ['GET', /^\/api\/cles$/, () => Object.fromEntries(SERVICES.map(s => [s, !!cle(s)]))],
     ['PUT', /^\/api\/cles$/, ({ b }) => { borne(b.service, SERVICES); const c = m.reglage('cles', {}); const v = chaine(b.valeur, 300).trim(); if (v) { if (!/^[\x21-\x7e]+$/.test(v)) throw new Erreur(400, 'Clé invalide'); c[b.service] = v; } else delete c[b.service]; m.regler('cles', c); return Object.fromEntries(SERVICES.map(s => [s, !!cle(s)])); }],
     ['GET', /^\/api\/alertes$/, ({ p }) => { const s = p.get('statut') || 'nouvelle'; return { comptes: Object.fromEntries(m.tous('SELECT statut,count(*) n FROM alerte GROUP BY statut').map(x => [x.statut, x.n])), lignes: m.tous(`SELECT * FROM alerte WHERE statut=? ORDER BY CASE gravite WHEN 'critique' THEN 0 WHEN 'elevee' THEN 1 WHEN 'moyenne' THEN 2 ELSE 3 END, date DESC LIMIT 300`, s) }; }],

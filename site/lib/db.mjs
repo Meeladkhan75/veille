@@ -2,7 +2,7 @@
 import { DatabaseSync } from '../shim.js';
 import { mkdirSync } from '../shim.js';
 import { dirname } from '../shim.js';
-import { compilerParc, trouverParc } from './parc.mjs';
+import { compilerParc, parcBulletin, trouverParc } from './parc.mjs';
 import { paysDe } from './pays.mjs';
 import { natureDe } from './nature.mjs';
 import { PARC_DEFAUT } from './outils.mjs';
@@ -89,9 +89,13 @@ class Magasin {
     this.regles = compilerParc(liste);
     this.transaction(() => {
       for (const c of this.tous('SELECT * FROM cve')) this.#ecrire(c);
-      const maj = this.q('UPDATE bulletin SET parc=? WHERE id=?');
-      for (const b of this.tous('SELECT id,editeur,titre FROM bulletin')) maj.run(trouverParc(this.regles, `${b.editeur} ${b.titre}`), b.id);
+      this.reclasserBulletins();
     });
+  }
+  reclasserBulletins() {
+    const maj = this.q('UPDATE bulletin SET parc=? WHERE id=?');
+    for (const b of this.tous('SELECT id,editeur,titre FROM bulletin')) maj.run(parcBulletin(this.regles, b), b.id);
+    this.exec("DELETE FROM bulletin WHERE id LIKE 'versions:%' AND parc IS NULL"); // versions d'un produit retiré du parc
   }
 
   #ecrire(c, avant) {
@@ -125,7 +129,7 @@ class Magasin {
     this.exec(`INSERT INTO bulletin(id,genre,editeur,titre,url,date,resume,gravite,cves,attaque,parc,vu,pays,nature) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET titre=excluded.titre,url=excluded.url,date=excluded.date,resume=excluded.resume,gravite=excluded.gravite,cves=excluded.cves,attaque=excluded.attaque,parc=excluded.parc,pays=excluded.pays,nature=excluded.nature`,
       b.id, b.genre, b.editeur, b.titre, b.url, b.date, b.resume ?? '', b.gravite ?? null, JSON.stringify(b.cves ?? []), b.attaque ? 1 : 0,
-      trouverParc(this.regles, `${b.editeur} ${b.titre}`), b.vu, paysDe(b), natureDe(b));
+      parcBulletin(this.regles, b), b.vu, paysDe(b), natureDe(b));
     for (const c of b.cves ?? []) this.exec('INSERT OR IGNORE INTO bulletin_cve VALUES(?,?)', c, b.id);
     return !avant;
   }

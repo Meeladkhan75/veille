@@ -19,11 +19,12 @@ const l = fusionner([...connue, ...recue]); if (parcDe(l)) secret.parc = parcDe(
 // 1. État du passage précédent.
 if (existsSync(ETAT)) { try { writeFileSync(BASE, await ouvrirCoffre(cle, new Uint8Array(readFileSync(ETAT)))); } catch { console.log('État précédent illisible : on repart de zéro.'); rmSync(BASE, { force: true }); } }
 const m = ouvrir(BASE);
+const parcChange = JSON.stringify(m.reglage('parc')) !== JSON.stringify(secret.parc);
 if (m.reglage('parc') && JSON.stringify(m.reglage('parc')) !== JSON.stringify(secret.parc)) m.definirParc(secret.parc); else m.regler('parc', secret.parc);
 
 // 2. Une lecture de chaque source, dix à la fois. L'EPSS passe en dernier pour noter les failles qui viennent d'arriver.
 const col = new Collecteur(m, () => {}, n => (n === 'nvd' ? process.env.CLE_NVD ?? '' : '')); col.relancer = () => true;
-const due = s => { const r = m.un('SELECT dernier_ok,erreur FROM source WHERE id=?', s.id); return !r?.dernier_ok || r.erreur || Date.now() - Date.parse(r.dernier_ok) > s.chaque * 900; };
+const due = s => { if (s.id === 'versions' && parcChange) return true; const r = m.un('SELECT dernier_ok,erreur FROM source WHERE id=?', s.id); return !r?.dernier_ok || r.erreur || Date.now() - Date.parse(r.dernier_ok) > s.chaque * 900; };
 if (!process.argv.includes('--sans-collecte')) {
   const file = SOURCES.filter(s => s.id !== 'epss' && due(s)); let i = 0;
   await Promise.all(Array.from({ length: 10 }, async () => { while (i < file.length) await col.lancer(file[i++]); }));
@@ -59,13 +60,15 @@ m.regler('vus', rate && avant ? avant : vus);
 // 5. Version légère pour le téléphone.
 m.exec(`DELETE FROM cve WHERE priorite=4 AND date_ref<?`, ilya(120)); m.exec('DELETE FROM bulletin WHERE date<?', ilya(200)); m.exec('DELETE FROM victime WHERE date<?', ilya(95));
 const L = `(produits LIKE '%windows%' OR produits LIKE '%exchange server%')`;
-const alleger = x => x.db.exec(`PRAGMA journal_mode=DELETE; DELETE FROM reglage;
-DELETE FROM cve WHERE exploite=0 AND date_ref<'${ilya(31)}' AND NOT (date_ref>='${ilya(91)}' AND (priorite<=2 OR ${L}));
+// Les dix dernières failles et publications de chaque produit suivi restent, même anciennes : un produit calme n'a pas une fiche vide.
+const dernieres = (x, sql) => { const n = new Map(), ids = []; for (const { id, parc } of x.tous(sql)) { const l = parc.split('|'); if (l.some(k => (n.get(k) ?? 0) < 10)) { ids.push(id); for (const k of l) n.set(k, (n.get(k) ?? 0) + 1); } } return JSON.stringify(ids); };
+const alleger = x => { x.db.exec('CREATE TEMP TABLE reste(id TEXT PRIMARY KEY)'); for (const s of ['SELECT id,parc FROM cve WHERE parc IS NOT NULL ORDER BY date_ref DESC', "SELECT id,parc FROM bulletin WHERE parc IS NOT NULL AND genre IN ('bulletin','cert') ORDER BY date DESC"]) x.exec('INSERT OR IGNORE INTO reste SELECT value FROM json_each(?)', dernieres(x, s)); x.db.exec(`PRAGMA journal_mode=DELETE; DELETE FROM reglage;
+DELETE FROM cve WHERE exploite=0 AND date_ref<'${ilya(31)}' AND NOT (date_ref>='${ilya(91)}' AND (priorite<=2 OR ${L})) AND id NOT IN (SELECT id FROM reste);
 UPDATE cve SET refs='[]', description=substr(description,1,170) WHERE priorite=4; UPDATE cve SET ms=NULL, produits=substr(produits,1,160) WHERE priorite=4 AND NOT ${L};
 UPDATE cve SET description=substr(description,1,900) WHERE priorite<4; UPDATE cve SET produits=substr(produits,1,1500) WHERE priorite<4 AND NOT ${L};
-DELETE FROM bulletin WHERE date<'${ilya(31)}' AND genre<>'outil'; UPDATE bulletin SET resume=substr(resume,1,450) WHERE genre<>'outil' OR resume NOT LIKE '%windows%' AND resume NOT LIKE '%exchange%'; UPDATE victime SET description=substr(description,1,220);
-DELETE FROM bulletin_cve WHERE bulletin NOT IN (SELECT id FROM bulletin);`);
-const preparer = (fichier, avant, veille) => { m.db.exec(`VACUUM INTO '${fichier}'`); const x = ouvrir(fichier); avant(x); alleger(x); x.regler('veille', veille); x.regler('parc', veille.parc); x.db.exec('VACUUM'); x.db.close(); return readFileSync(fichier); };
+DELETE FROM bulletin WHERE date<'${ilya(31)}' AND genre<>'outil' AND id NOT IN (SELECT id FROM reste); UPDATE bulletin SET resume=substr(resume,1,450) WHERE genre<>'outil' OR resume NOT LIKE '%windows%' AND resume NOT LIKE '%exchange%'; UPDATE victime SET description=substr(description,1,220);
+DELETE FROM bulletin_cve WHERE bulletin NOT IN (SELECT id FROM bulletin); DROP TABLE reste;`); };
+const preparer = (fichier, avant, veille) => { m.db.exec(`VACUUM INTO '${fichier}'`); const x = ouvrir(fichier); avant(x); alleger(x); x.regler('veille', veille); x.regler('parc', veille.parc); x.regler('tri_parc', 1); x.db.exec('VACUUM'); x.db.close(); return readFileSync(fichier); };
 const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils, flux: secret.flux }), paquet = await fermer(cle, sel, mini); writeFileSync('site/donnees.bin', paquet);
 
 // 6. Accès partagés : un paquet pour l'équipe, un autre sans le parc pour les amis. Les places sont toujours ouvertes, sauf celles que le secret ACCES ferme ({ t, x }).
