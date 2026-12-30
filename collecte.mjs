@@ -88,7 +88,7 @@ for (const [t, contenu] of [['equipe', () => mini], ['analyste', () => mini], ['
   const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), gens = [...siens.filter(a => a.k?.length === 32).slice(0, 100).map(a => ({ cle: a.k, nom: nomDe.get(Buffer.from(a.k).toString('base64')), c: `${t}/${Buffer.from(a.k).toString('base64')}` })), ...await Promise.all(places.map(async i => ({ cle: await deriverBrut(await mdpPlace(cle, t, i), sel), nom: nomDe.get(i), c: `${t}/${i}` })))], cles = gens.map(x => x.cle);
   writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));
   writeFileSync(`site/${t}.noms.bin`, await fermerNoms(gens)); // le prénom de chacun, lisible de lui seul
-  writeFileSync(`site/${t}.droits.bin`, await fermerDroits(gens.map(g => { const r = dp[g.c]; return { cle: g.cle, droits: Array.isArray(r) ? ':' + r.join(',') : null }; }))); // les droits particuliers de chacun, lisibles de lui seul
+  writeFileSync(`site/${t}.droits.bin`, await fermerDroits(gens.map(g => { const r = dp[g.c]; return { cle: g.cle, droits: Array.isArray(r) ? ':' + r.filter(x => x !== 'accueil').join(',') : null }; }))); // les droits particuliers de chacun, lisibles de lui seul
   if (relais) writeFileSync(`site/${t}.relais.bin`, await fermerPour(cles, sel, new TextEncoder().encode(relais))); // l'adresse où signaler une première connexion, lisible des seuls invités
 }
 // Le minuteur entre deux collectes, pour que l'application annonce la bonne heure.

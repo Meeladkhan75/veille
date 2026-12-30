@@ -40,9 +40,10 @@ const pager = r => r.total > r.taille ? `<div class="pg"><button class="btn" dat
 /* ---------- état et routeur ---------- */
 /** Pages fermées aux personnes invitées. Un ami n'a pas de parc : tout ce qui en parle est retiré de ses pages. */
 const ami = () => flux.groupe === 'amis', analyste = () => flux.groupe === 'analyste';
-const SUIT = { presse: ['actus'], ransomware: ['actus', 'darkweb'] }; // pages qui suivent les droits d'une autre
-const fermee = k => { if (SUIT[k]) return SUIT[k].some(fermee); if (!flux.groupe || k === 'accueil' || k === 'recherche') return false; const vis = mesDroitsDe() ?? droitsDe()[flux.groupe] ?? DEFAUT[flux.groupe] ?? []; return (k === 'alertes' || k === 'incidents') ? !vis.includes('soc') : !vis.includes(k); };
-const route = () => { const [v, q] = location.hash.slice(1).split('?'); const p = new URLSearchParams(q || ''); if (ZONE) p.delete('pays'); return VUES[v] && !fermee(v) ? { v, p } : { v: 'accueil', p: VUES[v] ? new URLSearchParams() : p }; };
+/** Si une page est fermée à cet invité, ses liens ouvrent la page voisine quand il l'a. */
+const VOISINE = { presse: 'actus', actus: 'presse', darkweb: 'ransomware' };
+const fermee = k => { if (!flux.groupe || k === 'accueil' || k === 'recherche') return false; const vis = mesDroitsDe() ?? droitsDe()[flux.groupe] ?? DEFAUT[flux.groupe] ?? []; return (k === 'alertes' || k === 'incidents') ? !vis.includes('soc') : !vis.includes(k); };
+const route = () => { let [v, q] = location.hash.slice(1).split('?'); const p = new URLSearchParams(q || ''); if (ZONE) p.delete('pays'); if (VUES[v] && fermee(v) && VOISINE[v] && !fermee(VOISINE[v])) { v = VOISINE[v]; if (p.has('groupe')) { p.set('q', p.get('groupe')); p.delete('groupe'); } } return VUES[v] && !fermee(v) ? { v, p } : { v: 'accueil', p: VUES[v] ? new URLSearchParams() : p }; };
 const majUrl = (ch) => { const { v, p } = route(); for (const [k, x] of Object.entries(ch)) x === '' || x == null || x === false ? p.delete(k) : p.set(k, x); if (!('page' in ch)) p.delete('page'); versListe = true; location.hash = `${v}?${p}`; };
 const chip = (p, k, val, t) => `<button class="chip" data-f="${k}" data-v="${val}" aria-pressed="${p.get(k) === val}">${t}</button>`;
 /** Barre de filtres commune : [clé, valeur, texte, couleur]. Le chiffre dit combien de résultats le filtre donnerait. */
@@ -107,7 +108,7 @@ const retirer = (p, noms) => Object.entries(noms).map(([k, f]) => { const v = p.
 let iocTexte = '', iocRes = null, formation = null;
 const VUES = {
   accueil: { g: 'Veille', t: 'Vue d’ensemble', s: MOBILE ? 'Touche un graphique pour l’ouvrir' : 'Survole un graphique pour le détail, clique pour ouvrir', maj: ['cve', 'bulletin', 'cert', 'actu', 'victime', 'incident', 'alerte'], async r() {
-    const [fil, a, bref, g, lus, ess] = await Promise.all([api('arrivees'), api('accueil'), api('resume'), api('graphes'), api('nonlus').then(l => l.filter(x => !SUIT[x.page] && !(ami() && x.page === 'bulletins'))), lireEss('')]), v = g.victimes, NLT = { cve: ['failles urgentes', ami() ? 'déjà exploitées' : 'P1 et P2'], bulletins: ['bulletins', 'sur ton parc'], actus: ['attaques', 'dans la presse'], outils: ['nouveautés', ami() ? 'des outils' : 'de tes outils'], darkweb: ['victimes', ZONE ? esc(pays(ZONE)) : 'dans le monde'] };
+    const [fil, a, bref, g, lus, ess] = await Promise.all([api('arrivees'), api('accueil'), api('resume'), api('graphes'), api('nonlus').then(l => l.filter(x => !['presse', 'ransomware'].includes(x.page) && !(ami() && x.page === 'bulletins'))), lireEss('')]), v = g.victimes, NLT = { cve: ['failles urgentes', ami() ? 'déjà exploitées' : 'P1 et P2'], bulletins: ['bulletins', 'sur ton parc'], actus: ['attaques', 'dans la presse'], outils: ['nouveautés', ami() ? 'des outils' : 'de tes outils'], darkweb: ['victimes', ZONE ? esc(pays(ZONE)) : 'dans le monde'] };
     const k = (n, t, h, c) => `<a class="kpi" href="${h}" ${c && n ? `style="--c:var(${c})"` : ''}><b>${nb(n)}</b>${t}</a>`;
     const PR = ['', 'Exploitée, dans ton parc', ami() ? 'Déjà exploitée' : 'Exploitée ailleurs ou critique chez toi', 'Importante', 'À surveiller'];
     const sec = (t, h) => `<div class="sec"><h2>${t}</h2><a href="#${h}">Tout voir</a></div>`;
@@ -245,7 +246,7 @@ const VUES = {
   } },
   recherche: { t: 'Recherche', s: 'Dans toutes les sections à la fois', maj: ['cve', 'bulletin', 'cert', 'actu', 'victime', 'outil'], async r(p) {
     const q = (p.get('q') ?? '').trim(); $('#qg').value = q; if (!q) return vide('Tape un mot dans la barre du haut : une entreprise, un produit, un groupe, un numéro de CVE.');
-    const l = (await api('recherche?q=' + encodeURIComponent(q))).filter(x => !fermee(x.page)), oui = l.filter(x => x.n), non = l.filter(x => !x.n), vers = x => `${x.page}?${x.page === 'cve' ? 'jours=-1&' : ''}q=${encodeURIComponent(q)}`;
+    const l = (await api('recherche?q=' + encodeURIComponent(q))).filter(x => !fermee(x.page) && !(x.page === 'actus' && !fermee('presse'))), oui = l.filter(x => x.n), non = l.filter(x => !x.n), vers = x => `${x.page}?${x.page === 'cve' ? 'jours=-1&' : ''}q=${encodeURIComponent(q)}`;
     const li = { cve: ligneCve, darkweb: v => `<button class="li" data-vic="${esc(v.id)}">${pastille(v.nom)}<span><b>${esc(v.nom)}</b><small>${esc(v.groupe)}${v.pays ? ', ' + esc(pays(v.pays)) : ''}, ${jr(v.date)}</small></span></button>` };
     if (!oui.length) return vide('Aucun résultat, dans aucune section. Essaie un mot plus court ou une autre orthographe.');
     return `<div class="tools filt">${oui.map(x => `<button class="chip" data-aller="${esc(vers(x))}">${VUES[x.page].t} <b>${nb(x.n)}</b></button>`).join('')}</div>
@@ -460,7 +461,7 @@ document.addEventListener('click', async e => {
     if ((b = x('[data-fil]'))) { filG = b.dataset.fil; return void ($('#fil').outerHTML = blocFil(filD)); }
     if ((b = x('[data-ej]'))) { jourEss = b.dataset.ej; const d = $('#ess'), pg = d.dataset.pg, l = await lireEss(pg); return void ($('#ess').outerHTML = blocEss(l, pg)); }
     if ((b = x('[data-lus]'))) { const { v, p } = route(); p.delete('page'); b.disabled = true; const r = await api('lu/liste', { corps: { page: v, filtre: String(p), zone: ZONE || undefined } }); toast(`${nb(r.n)} marqués comme lus`, 'Clique ici pour annuler', '--mint', async () => { await api('lu/annuler', { corps: { quand: r.quand } }); rendre(true); compteurs(); }); compteurs(); return rendre(true); }
-    if ((b = x('[data-page]'))) return majUrl({ page: b.dataset.page });
+    if ((b = x('button[data-page]'))) return majUrl({ page: b.dataset.page });
     if ((b = x('[data-f]'))) return majUrl({ [b.dataset.f]: b.getAttribute('aria-pressed') === 'true' && !('fixe' in b.dataset) ? '' : b.dataset.v });
     if ((b = x('[data-aller]'))) return void (location.hash = b.dataset.aller);
     if ((b = x('[data-al]'))) { await api('alertes/' + b.dataset.al, { m: 'PATCH', corps: { statut: b.dataset.st } }); return; }

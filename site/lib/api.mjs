@@ -594,7 +594,7 @@ export function creerApi(m, { col, cle, emettre, requete }) {
     ['POST', /^\/api\/formation\/([a-z]+)$/, ({ x, b }) => { const c = CAS.find(y => y.id === x[1]); if (!c) throw new Erreur(404, 'Cas inconnu'); const total = c.questions.length + 1, s = Math.max(0, Math.min(total, b.score | 0));
       m.exec('INSERT INTO entrainement VALUES(?,?,?,?,1) ON CONFLICT(cas) DO UPDATE SET score=max(score,excluded.score), date=excluded.date, essais=essais+1', c.id, s, total, maintenant()); return {}; }],
     ['GET', /^\/api\/resume$/, parZone(() => resume())],
-    ['GET', /^\/api\/recherche$/, a => [...parZone(({ p }) => recherche(p.get('q'), ['cve', 'bulletins', 'presse', 'darkweb']))(a), ...recherche(a.p.get('q'), ['outils'])]],
+    ['GET', /^\/api\/recherche$/, a => [...parZone(({ p }) => recherche(p.get('q'), ['cve', 'bulletins', 'presse', 'actus', 'darkweb']))(a), ...recherche(a.p.get('q'), ['outils'])]],
     ['GET', /^\/api\/essentiel$/, parZone(({ p }) => essentiel(p))],
     ['GET', /^\/api\/arrivees$/, parZone(() => arrivees())],
     ['GET', /^\/api\/nonlus$/, parZone(() => nonLus())],

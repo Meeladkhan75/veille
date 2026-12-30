@@ -62,6 +62,8 @@ export async function mdpPlace(cle, type, i) {
 /** Trois réglages voyagent avec la liste, le plus récent l'emporte : le relais des connexions { t: 'signal', u, d }, vide pour l'arrêter, les produits suivis { t: 'parc', l, d } et les sources ajoutées { t: 'sources', l, d }. */
 const dernier = t => l => l.filter(x => x.t === t && x.d).sort((a, b) => (a.d < b.d ? 1 : -1))[0];
 export const signalDe = dernier('signal'), parcDe = dernier('parc'), sourcesDe = dernier('sources'), rolesDe = dernier('roles');
+/** Des droits réglés avant les pages Presse et Ransomware (sans la marque « 2 ») les reçoivent si la page voisine était permise. */
+export const droitsComplets = r => (!Array.isArray(r) || r.includes('2') ? r : [...r, ...(r.includes('actus') ? ['presse', ...(r.includes('darkweb') ? ['ransomware'] : [])] : [])]);
 export const droitsPersoDe = tout => { const m = {}; for (const x of tout.filter(x => x.t === 'droit' && x.c && x.d).sort((a, b) => (a.d < b.d ? -1 : 1))) m[x.c] = x.r ?? null; return m; };
 /** Ce qu'une personne invitée montre au relais pour prouver qu'elle a son code, sans le révéler. */
 export const jeton = async brut => Array.from(new Uint8Array(await C.digest('SHA-256', joindre(T.encode('connexion '), brut))).slice(0, 20), o => o.toString(16).padStart(2, '0')).join('');
