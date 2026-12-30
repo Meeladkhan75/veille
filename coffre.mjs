@@ -59,9 +59,9 @@ export async function mdpPlace(cle, type, i) {
 }
 
 /* Liste des accès : { n, t, i } une place attribuée, { n, t, k } un tout premier accès, { t, x } et { t, m } leurs versions retirées. Un retrait l'emporte toujours, d'où qu'il vienne. */
-/** Deux réglages voyagent avec la liste, le plus récent l'emporte : le relais des connexions { t: 'signal', u, d }, vide pour l'arrêter, et les produits suivis { t: 'parc', l, d }. */
+/** Trois réglages voyagent avec la liste, le plus récent l'emporte : le relais des connexions { t: 'signal', u, d }, vide pour l'arrêter, les produits suivis { t: 'parc', l, d } et les sources ajoutées { t: 'sources', l, d }. */
 const dernier = t => l => l.filter(x => x.t === t && x.d).sort((a, b) => (a.d < b.d ? 1 : -1))[0];
-export const signalDe = dernier('signal'), parcDe = dernier('parc'), rolesDe = dernier('roles');
+export const signalDe = dernier('signal'), parcDe = dernier('parc'), sourcesDe = dernier('sources'), rolesDe = dernier('roles');
 export const droitsPersoDe = tout => { const m = {}; for (const x of tout.filter(x => x.t === 'droit' && x.c && x.d).sort((a, b) => (a.d < b.d ? -1 : 1))) m[x.c] = x.r ?? null; return m; };
 /** Ce qu'une personne invitée montre au relais pour prouver qu'elle a son code, sans le révéler. */
 export const jeton = async brut => Array.from(new Uint8Array(await C.digest('SHA-256', joindre(T.encode('connexion '), brut))).slice(0, 20), o => o.toString(16).padStart(2, '0')).join('');
@@ -69,12 +69,12 @@ export const jeton = async brut => Array.from(new Uint8Array(await C.digest('SHA
 export const jetonPresence = async cle => { const h = async x => new Uint8Array(await C.digest('SHA-256', x)), iv = (await h(T.encode('presence'))).slice(0, 12); return Array.from((await h(await C.encrypt({ name: 'AES-GCM', iv }, cle, new Uint8Array(32)))).slice(0, 20), o => o.toString(16).padStart(2, '0')).join(''); };
 export const cleDe = brut => C.importKey('raw', brut, 'AES-GCM', false, ['encrypt', 'decrypt']);
 export function fusionner(tout) {
-  const signal = signalDe(tout), parc = parcDe(tout), roles = rolesDe(tout), persos = tout.filter(x => x.t === 'droit' && x.c && x.d); tout = tout.filter(x => x.t !== 'signal' && x.t !== 'parc' && x.t !== 'roles' && x.t !== 'droit');
+  const signal = signalDe(tout), sources = sourcesDe(tout), parc = parcDe(tout), roles = rolesDe(tout), persos = tout.filter(x => x.t === 'droit' && x.c && x.d); tout = tout.filter(x => x.t !== 'signal' && x.t !== 'parc' && x.t !== 'sources' && x.t !== 'roles' && x.t !== 'droit');
   const mort = new Map(tout.filter(x => !x.n).map(x => [`${x.t}/${x.x ?? x.m}`, x.x === undefined ? { t: x.t, m: x.m } : { t: x.t, x: x.x }])), vif = new Map(), noms = new Set(), sansNo = n => n.replace(/ \(\d+\)$/, '');
   for (const x of tout) { const id = `${x.t}/${x.i ?? x.k}`; if (!x.n || mort.has(id)) continue; const y = vif.get(id); if (!y) vif.set(id, { n: x.n, t: x.t, i: x.i, k: x.k, d: x.d ?? null }); else { y.d ??= x.d ?? null; if (!y.n.split(' et ').map(sansNo).includes(sansNo(x.n)) && sansNo(y.n) !== sansNo(x.n)) y.n += ` et ${x.n}`; } }
   const parCle = m => [...m].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(x => x[1]), l = parCle(vif);
   for (const x of l) { const b = x.n; for (let i = 2; noms.has(x.n.toLowerCase()); i++) x.n = `${b} (${i})`; noms.add(x.n.toLowerCase()); }
-  return [...l, ...parCle(mort), ...(signal ? [{ t: 'signal', u: signal.u, d: signal.d }] : []), ...(parc ? [{ t: 'parc', l: parc.l, d: parc.d }] : []), ...(roles ? [{ t: 'roles', r: roles.r, d: roles.d }] : []), ...(() => { const m = {}; for (const x of persos.sort((a, b) => (a.d < b.d ? -1 : 1))) m[x.c] = { t: 'droit', c: x.c, r: x.r ?? null, d: x.d }; return Object.values(m); })()];
+  return [...l, ...parCle(mort), ...(signal ? [{ t: 'signal', u: signal.u, d: signal.d }] : []), ...(parc ? [{ t: 'parc', l: parc.l, d: parc.d }] : []), ...(sources ? [{ t: 'sources', l: sources.l, d: sources.d }] : []), ...(roles ? [{ t: 'roles', r: roles.r, d: roles.d }] : []), ...(() => { const m = {}; for (const x of persos.sort((a, b) => (a.d < b.d ? -1 : 1))) m[x.c] = { t: 'droit', c: x.c, r: x.r ?? null, d: x.d }; return Object.values(m); })()];
 }
 export const enTexte = o => 'VEILLE:' + btoa(Array.from(o, x => String.fromCharCode(x)).join(''));
 export const deTexte = t => Uint8Array.from(atob(String(t).trim().replace(/^VEILLE:/, '').replace(/\s/g, '')), c => c.charCodeAt(0));

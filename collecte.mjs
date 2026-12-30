@@ -1,12 +1,12 @@
 // Lancé par GitHub toutes les heures environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
-import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerDroits, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, rolesDe, droitsPersoDe, signalDe } from './coffre.mjs';
+import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerDroits, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, sourcesDe, rolesDe, droitsPersoDe, signalDe } from './coffre.mjs';
 import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
 const secret = globalThis.VEILLE = JSON.parse(process.env.VEILLE || readFileSync('secret.json', 'utf8'));
-const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { SOURCES } = await import('./lib/sources.mjs'), { FLUX_OUTILS } = await import('./lib/outils.mjs'), { decrire } = await import('./lib/systemes.mjs');
+const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { SOURCES, definirPerso } = await import('./lib/sources.mjs'), { FLUX_OUTILS } = await import('./lib/outils.mjs'), { decrire } = await import('./lib/systemes.mjs');
 const JOUR = 864e5, ilya = j => new Date(Date.now() - j * JOUR).toISOString(), ETAT = 'etat/etat.bin', BASE = 'etat/base.db', MINI = 'etat/mini.db', AMIS = 'etat/amis.db';
 const sel = new Uint8Array(Buffer.from(secret.sel, 'base64')), cle = await deriver(secret.mdp, sel);
 mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); for (const f of [BASE, BASE + '-wal', BASE + '-shm', MINI, AMIS]) rmSync(f, { force: true });
@@ -14,13 +14,15 @@ mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); 
 // 0. Liste envoyée par l'application : accès, et produits suivis s'ils ont été changés dans « Mon parc ».
 let connue = [], recue = []; try { if (existsSync('acces.bin')) connue = fusionner(await lireListe(cle, new Uint8Array(readFileSync('acces.bin')))); } catch { console.log('Liste des accès illisible : le mot de passe du propriétaire a changé.'); }
 if (process.env.LISTE?.trim()) try { recue = await lireListe(cle, deTexte(process.env.LISTE)); console.log('Liste des accès reçue.'); } catch { console.log('Liste reçue illisible : ignorée.'); }
-const l = fusionner([...connue, ...recue]); if (parcDe(l)) secret.parc = parcDe(l).l; const droits = rolesDe(l)?.r, dp = droitsPersoDe(l);
+const l = fusionner([...connue, ...recue]); if (parcDe(l)) secret.parc = parcDe(l).l; const perso = sourcesDe(l)?.l ?? []; definirPerso(perso); const droits = rolesDe(l)?.r, dp = droitsPersoDe(l);
 
 // 1. État du passage précédent.
 if (existsSync(ETAT)) { try { writeFileSync(BASE, await ouvrirCoffre(cle, new Uint8Array(readFileSync(ETAT)))); } catch { console.log('État précédent illisible : on repart de zéro.'); rmSync(BASE, { force: true }); } }
 const m = ouvrir(BASE);
 const parcChange = JSON.stringify(m.reglage('parc')) !== JSON.stringify(secret.parc);
 if (m.reglage('parc') && JSON.stringify(m.reglage('parc')) !== JSON.stringify(secret.parc)) m.definirParc(secret.parc); else m.regler('parc', secret.parc);
+// Une source retirée part avec ses articles.
+for (const { id } of m.tous("SELECT id FROM source WHERE id LIKE 'perso-%'")) if (!perso.some(x => x.id === id)) { m.exec('DELETE FROM bulletin WHERE id LIKE ?', id + ':%'); m.exec('DELETE FROM source WHERE id=?', id); }
 
 // 2. Une lecture de chaque source, dix à la fois. L'EPSS passe en dernier pour noter les failles qui viennent d'arriver.
 const col = new Collecteur(m, () => {}, n => (n === 'nvd' ? process.env.CLE_NVD ?? '' : '')); col.relancer = () => true;
@@ -69,7 +71,7 @@ UPDATE cve SET description=substr(description,1,900) WHERE priorite<4; UPDATE cv
 DELETE FROM bulletin WHERE date<'${ilya(31)}' AND genre<>'outil' AND id NOT IN (SELECT id FROM reste); UPDATE bulletin SET resume=substr(resume,1,450) WHERE genre<>'outil' OR resume NOT LIKE '%windows%' AND resume NOT LIKE '%exchange%'; UPDATE victime SET description=substr(description,1,220);
 DELETE FROM bulletin_cve WHERE bulletin NOT IN (SELECT id FROM bulletin); DROP TABLE reste;`); };
 const preparer = (fichier, avant, veille) => { m.db.exec(`VACUUM INTO '${fichier}'`); const x = ouvrir(fichier); avant(x); alleger(x); x.regler('veille', veille); x.regler('parc', veille.parc); x.regler('tri_parc', 1); x.db.exec('VACUUM'); x.db.close(); return readFileSync(fichier); };
-const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils, flux: secret.flux }), paquet = await fermer(cle, sel, mini); writeFileSync('site/donnees.bin', paquet);
+const mini = preparer(MINI, () => {}, { parc: secret.parc, outils: secret.outils, flux: secret.flux, perso }), paquet = await fermer(cle, sel, mini); writeFileSync('site/donnees.bin', paquet);
 
 // 6. Accès partagés : un paquet pour l'équipe, un autre sans le parc pour les amis. Les places sont toujours ouvertes, sauf celles que le secret ACCES ferme ({ t, x }).
 // Il contient aussi les tout premiers accès ({ t, k }). S'il est illisible, on n'ouvre rien : un accès retiré ne doit pas revenir.
@@ -81,7 +83,7 @@ if (acces) {
   rmSync('site/liste.bin', { force: true }); if (existsSync('acces.bin')) writeFileSync('site/liste.bin', readFileSync('acces.bin'));
   const b = o => Buffer.from(o).toString('base64'), retires = new Set(l.filter(x => x.m).map(x => `${x.t}/${x.m}`)); acces = [...acces.filter(a => !a.k || !retires.has(`${a.t}/${b(a.k)}`)), ...l.filter(x => x.x !== undefined)];
 }
-for (const [t, contenu] of [['equipe', () => mini], ['analyste', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
+for (const [t, contenu] of [['equipe', () => mini], ['analyste', () => mini], ['amis', () => preparer(AMIS, x => neutraliser(x, SOURCES.map(s => s.id).filter(id => !id.startsWith('perso-') && !FLUX_OUTILS.some(f => f.id === id))), { parc: [], outils: {}, flux: [] })]]) {
   rmSync(`site/${t}.bin`, { force: true }); rmSync(`site/${t}.relais.bin`, { force: true }); rmSync(`site/${t}.noms.bin`, { force: true }); rmSync(`site/${t}.droits.bin`, { force: true }); if (!acces) continue; const siens = acces.filter(a => a.t === t), ferme = new Set(siens.map(a => a.x)), nomDe = new Map(l.filter(x => x.n && x.t === t).map(x => [x.i ?? x.k, x.n]));
   const places = Array.from({ length: PLACES }, (_, i) => i).filter(i => !ferme.has(i)), gens = [...siens.filter(a => a.k?.length === 32).slice(0, 100).map(a => ({ cle: a.k, nom: nomDe.get(Buffer.from(a.k).toString('base64')), c: `${t}/${Buffer.from(a.k).toString('base64')}` })), ...await Promise.all(places.map(async i => ({ cle: await deriverBrut(await mdpPlace(cle, t, i), sel), nom: nomDe.get(i), c: `${t}/${i}` })))], cles = gens.map(x => x.cle);
   writeFileSync(`site/${t}.bin`, await fermerPour(cles, sel, contenu()));

@@ -2,7 +2,7 @@
 import './dates.js';
 import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
-import { cleDe, deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, jetonPresence, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, lireDroits, droitsPersoDe, parcDe, PLACES, rolesDe, selDe, signalDe } from './coffre.mjs';
+import { cleDe, deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, jetonPresence, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, lireDroits, droitsPersoDe, parcDe, sourcesDe, PLACES, rolesDe, selDe, signalDe } from './coffre.mjs';
 
 const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
@@ -39,13 +39,17 @@ async function charger(mdp) {
   m?.db.close(); preparer(sql, octets);
   if (!globalThis.VEILLE) { const { DatabaseSync } = await import('./shim.js'), d = new DatabaseSync(); globalThis.VEILLE = JSON.parse(d.prepare(`SELECT valeur FROM reglage WHERE cle='veille'`).get().valeur); d.close(); preparer(sql, octets); }
   const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { creerApi } = await import('./lib/api.mjs');
-  m = ouvrir(''); if (groupe()) await oublier('parcAmi'); // ancien réglage des amis, qui n'ont plus de page Mon parc
+  m = ouvrir(''); await poserSources(); if (groupe()) await oublier('parcAmi'); // ancien réglage des amis, qui n'ont plus de page Mon parc
   if (!groupe()) { const p = parcDe(await lireAcces())?.l; if (p && JSON.stringify(p) !== JSON.stringify(m.parc())) m.definirParc(p); } // changé ici, et pas encore repris par la collecte
   const l = await lire('locales'); if (l) m.transaction(() => { for (const t of LOCALES) for (const x of l[t] ?? []) { const k = Object.keys(x); m.exec(`INSERT OR REPLACE INTO ${t}(${k.join(',')}) VALUES(${k.map(() => '?').join(',')})`, ...Object.values(x)); } });
   const requete = async (u, { delai = 8e3 } = {}) => { const r = await fetch(u, { signal: AbortSignal.timeout(delai) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r; };
   R = creerApi(m, { col: new Collecteur(m, () => {}, () => ''), cle: () => '', emettre: () => {}, requete }); memo = new Map(); if (!l?.lu) await garder();
   return etat();
 }
+/** Sources ajoutées : celles du paquet, ou la liste de cet appareil si elle a changé depuis. */
+const mesSources = async () => (groupe() ? null : sourcesDe(await lireAcces())?.l) ?? m.reglage('veille')?.perso ?? [];
+const poserSources = async () => (await import('./lib/sources.mjs')).definirPerso(await mesSources());
+async function changerSources(l) { await ecrireAcces(fusionner([...await lireAcces(), { t: 'sources', l, d: new Date().toISOString() }])); await poserSources(); memo.clear(); return synchro(true).catch(() => ({})); }
 const garder = () => ecrire('locales', Object.fromEntries(LOCALES.map(t => [t, m.tous(`SELECT * FROM ${t}`)])));
 /* Accès partagés. La liste reste dans cet appareil, fermée avec la clé du propriétaire. Aucun mot de passe n'y est gardé. */
 const proprio = () => { if (!moi || moi.f !== 'donnees') throw new Error('Réservé au propriétaire'); };
@@ -164,6 +168,16 @@ const ACTIONS = {
     await ecrire('github', await fermer(moi.cle, moi.sel, new TextEncoder().encode(c))); const r = await synchro(true, true); if (r.erreur) { await oublier('github'); throw new Error(r.erreur); }
   },
   presence: () => quiEstLa(),
+  sources: () => (groupe() ? [] : mesSources()),
+  ajouterSource: async d => {
+    proprio(); let t = String(d.url ?? '').trim(); if (!t) throw new Error('Colle d’abord l’adresse du site.'); if (!/^https?:\/\//i.test(t)) t = 'https://' + t;
+    let u; try { u = new URL(t); } catch { /* refusée juste après */ } if (!u || !/\.[a-z]{2,}$/i.test(u.hostname) || u.username || u.port) throw new Error('Cette adresse ne va pas. Exemple : https://www.frandroid.com/'); u.hash = '';
+    const l = await mesSources(); if (l.some(x => x.url === u.href)) throw new Error('Cette source est déjà dans ta liste.'); if (l.length >= 30) throw new Error('30 sources ajoutées au maximum.');
+    const { SOURCES } = await import('./lib/sources.mjs'), pris = new Set(SOURCES.map(x => x.nom.toLowerCase())), base = String(d.nom ?? '').trim().slice(0, 40) || u.hostname.replace(/^www\./, ''); let nom = base; for (let i = 2; pris.has(nom.toLowerCase()); i++) nom = `${base} (${i})`;
+    const id = 'perso-' + Array.from(crypto.getRandomValues(new Uint8Array(5)), o => o.toString(16).padStart(2, '0')).join('');
+    return { nom, ...await changerSources([...l, { id, nom, url: u.href, genre: ['actu', 'bulletin', 'outil'].includes(d.genre) ? d.genre : 'actu', cyber: d.cyber !== false }]) };
+  },
+  retirerSource: async d => { proprio(); return changerSources((await mesSources()).filter(x => x.id !== d.id)); },
   script: async () => { proprio(); const r = await fetch('relais.txt'); if (!r.ok) throw new Error('Script introuvable. Réessaie en ligne.'); return (await r.text()).replace('__SECRET__', await secretRelais()); },
   signal: async d => {
     const l = await lireAcces(), u = String(d.u ?? '').trim();

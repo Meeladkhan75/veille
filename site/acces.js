@@ -55,7 +55,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) veri
 }
 
 /* ---------- mise à jour de l'application ---------- */
-const VERSION = '8eda767824'; let nouvelle = false;
+const VERSION = '7902578426'; let nouvelle = false;
 const occupe = () => $('#fiche')?.open || [...document.querySelectorAll('#vue textarea, #vue input[type=text], #vue input:not([type])')].some(x => x.value);
 const recharger = () => { if (nouvelle && !occupe()) location.reload(); };
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.version && e.data.version !== VERSION) { nouvelle = true; recharger(); } });
@@ -103,6 +103,14 @@ const partage = async () => {
   ${retires.map(x => `<div class="note" style="--c:var(${x.fait ? '--mint' : '--amber'})">${x.fait ? `<b>✓ ${esc(x.n)} n’a plus accès</b>, depuis ${new Date(x.fait).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ')}.` : y.cle && !y.erreur ? `<b>⏳ Retrait de ${esc(x.n)} en cours.</b> Son accès se coupe dans 2 minutes environ.` : `<b>${esc(x.n)} a encore accès.</b> Le retrait n’est pas encore parti sur GitHub.`}</div>`).join('')}
   ${vieux}${etat}${prevenu}${options}</div>`;
 };
+/** Ajouter ses propres sources : visible du propriétaire seulement. */
+export const sourcesSection = async () => {
+  await pret; if (flux.groupe) return ''; const l = await demander('sources'), libre = 'width:auto;flex:1 1 200px';
+  return `<div class="pn mb" id="mes-sources"><h2>Ajouter une source</h2><div class="muted">Colle l’adresse d’un site. Son flux d’articles est trouvé tout seul</div>
+  <div class="tools" style="margin-top:12px"><input type="url" id="so-url" placeholder="https://…" aria-label="Adresse du site" autocomplete="off" autocapitalize="off" spellcheck="false" style="${libre}"><input type="text" id="so-nom" placeholder="Nom (facultatif)" aria-label="Nom de la source" maxlength="40" autocomplete="off" style="${libre}"><select id="so-genre" aria-label="Où ranger ses articles" style="width:auto"><option value="actu">Attaques et actualités</option><option value="bulletin">Bulletins éditeurs</option><option value="outil">Nouveautés outils</option></select><button class="btn hot" data-m="ajouter-source">Ajouter</button></div>
+  <label class="ch"><input type="checkbox" id="so-cyber" checked><span>Garder seulement les articles de cybersécurité</span></label>
+  ${l.map(x => `<div class="ft" style="padding:8px 0"><b translate="no">${esc(x.nom)}</b><span class="muted" translate="no" style="overflow-wrap:anywhere">${esc(x.url)}</span><button class="btn" data-m="retirer-source:${esc(x.id)}">Retirer</button></div>`).join('')}</div>`;
+};
 export const panneau = async () => {
   await pret; const G = flux.groupe;
   const a = await (await sw)?.pushManager?.getSubscription().catch(() => null);
@@ -113,6 +121,9 @@ export const panneau = async () => {
 const copierTexte = p => (window.ClipboardItem ? navigator.clipboard.write([new ClipboardItem({ 'text/plain': p.then(t => new Blob([t], { type: 'text/plain' })) })]) : p.then(t => navigator.clipboard.writeText(t)));
 export async function action(k, dire) {
   const auto = async () => { const r = await demander('synchro', { force: true }).catch(() => ({})); if (r.cle && !r.erreur) retrait(false); };
+  const suite = r => (r.cle && !r.erreur ? 'La collecte part, ses articles arrivent dans quelques minutes' : 'Gardé sur cet appareil. Ajoute ta clé GitHub dans cette page pour l’envoyer');
+  if (k === 'ajouter-source') { const r = await demander('ajouterSource', { url: $('#so-url').value, nom: $('#so-nom').value, genre: $('#so-genre').value, cyber: $('#so-cyber').checked }); $('#so-url').value = ''; dire('Source ajoutée', '--mint'); dire(suite(r), r.cle && !r.erreur ? '--mint' : '--amber'); return true; }
+  if (k.startsWith('retirer-source:')) { if (!confirm('Retirer cette source et ses articles ?')) return; await demander('retirerSource', { id: k.slice(15) }); dire('Source retirée', '--mint'); return true; }
   if (k === 'cle') { await demander('cleGithub', { cle: $('#pa-cle').value }); $('#pa-cle').value = ''; retrait(false); dire('C’est automatique', '--mint'); return true; }
   if (k === 'sans-cle') { await demander('cleGithub'); dire('Clé enlevée de cet appareil', '--mint'); return true; }
   if (k === 'envoyer') { await copierTexte(demander('envoyer')); return dire('Code copié. Colle-le sur ton autre appareil', '--mint'); }
