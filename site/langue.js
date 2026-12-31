@@ -1,6 +1,6 @@
 // Langue d'affichage. L'application est écrite en français ; dans une autre langue, chaque texte affiché est remplacé d'après la liste de en.js, puis celle de langues/xx.js.
 // Un texte sans traduction sûre dans une langue reste en anglais.
-// Ce qui n'est pas dans la liste reste tel quel : les titres des articles et des bulletins gardent la langue de leur source.
+// Ce qui n'est pas dans la liste reste tel quel : les titres des articles et des bulletins sont traduits à part, par titres.js.
 import { LANGUE, LANGUES } from './dates.js';
 const ANGLAIS = LANGUE !== 'fr', EN = LANGUE === 'en';
 const propre = s => s.replace(/\s+/g, ' ').trim(), exact = new Map(), motifs = [], memo = new Map();

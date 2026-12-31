@@ -1740,4 +1740,5 @@ export default [
   ["Que le nouveau : 24 h","New only: 24 h"],
   ["Tri : colonne choisie","Sort: chosen column"],
   ["Presse mondiale","World press"],
+  ["Titre d’origine : {}","Original title: {}"],
 ];

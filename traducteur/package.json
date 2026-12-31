@@ -1,0 +1,1 @@
+{ "name": "traducteur", "private": true, "type": "module", "dependencies": { "@huggingface/transformers": "4.4.0" } }

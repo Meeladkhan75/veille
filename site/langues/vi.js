@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1740;
+export const taille = 1741;
 export default {
   0: "Giám sát và ứng phó",
   1: "Bật thông báo",
@@ -506,4 +506,5 @@ export default {
   1737: "Chỉ tin mới: 24 giờ",
   1738: "Sắp xếp: cột đã chọn",
   1739: "Báo chí thế giới",
+  1740: "Tiêu đề gốc: {}",
 };

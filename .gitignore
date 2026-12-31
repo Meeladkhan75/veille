@@ -2,3 +2,5 @@ secret.json
 etat/
 site/donnees.bin
 site/version.json
+traducteur/node_modules/
+traducteur/modeles/

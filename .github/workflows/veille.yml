@@ -40,8 +40,21 @@ jobs:
           path: etat/etat.bin
           key: etat-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: etat-
+      # Traducteur libre, gardé d'une collecte à l'autre. S'il manque, la collecte continue sans lui.
+      - id: traducteur
+        uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: |
+            traducteur/node_modules
+            traducteur/modeles
+          key: traducteur-${{ hashFiles('traducteur/package-lock.json') }}
+      - if: steps.traducteur.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: cd traducteur && npm ci --ignore-scripts --no-audit --no-fund && rm -rf node_modules/onnxruntime-node/bin/napi-v*/{win32,darwin} && cd .. && node traducteur/essai.mjs
       - run: node collecte.mjs
         env:
+          TRADUCTEUR: '1'
           VEILLE: ${{ secrets.VEILLE }}
           ABONNEMENT: ${{ secrets.ABONNEMENT }}
           ACCES: ${{ secrets.ACCES }}

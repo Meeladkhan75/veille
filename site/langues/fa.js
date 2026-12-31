@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1740;
+export const taille = 1741;
 export default {
   0: "پایش و پاسخ",
   1: "فعال کردن اعلان‌ها",
@@ -436,4 +436,5 @@ export default {
   1737: "فقط جدید: ۲۴ ساعت",
   1738: "مرتب‌سازی: ستون انتخابی",
   1739: "مطبوعات جهان",
+  1740: "عنوان اصلی: {}",
 };
