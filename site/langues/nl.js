@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1739;
+export const taille = 1740;
 export default {
   0: "Bewaking en reactie",
   1: "Meldingen inschakelen",
@@ -535,7 +535,7 @@ export default {
   1574: "nee",
   1576: "wereldwijd",
   1577: "Onbekend land",
-  1579: "ongeveer 1 u",
+  1579: "ongeveer {#} min",
   1580: "niets nieuws",
   1581: "Online",
   1582: "Offline",
@@ -552,4 +552,5 @@ export default {
   1736: "Alleen nieuw: 1 u",
   1737: "Alleen nieuw: 24 u",
   1738: "Sortering: gekozen kolom",
+  1739: "Wereldpers",
 };

@@ -1579,7 +1579,7 @@ export default [
   ["dans le monde","worldwide"],
   ["Pays inconnu","Unknown country"],
   ["Entreprise revendiquée","Claimed company"],
-  ["1 h environ","about 1 h"],
+  ["{#} min environ","about {#} min"],
   ["rien de nouveau","nothing new"],
   ["En ligne","Online"],
   ["Hors ligne","Offline"],
@@ -1739,4 +1739,5 @@ export default [
   ["Que le nouveau : 1 h","New only: 1 h"],
   ["Que le nouveau : 24 h","New only: 24 h"],
   ["Tri : colonne choisie","Sort: chosen column"],
+  ["Presse mondiale","World press"],
 ];

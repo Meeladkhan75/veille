@@ -1,4 +1,4 @@
-// Lancé par GitHub toutes les heures environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
+// Lancé par GitHub toutes les 30 minutes environ : lit les sources une fois, prépare les données chiffrées et envoie les notifications.
 // Le journal d'exécution est public : on n'y écrit que des nombres.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { deriver, deriverBrut, deTexte, fermer, fermerListe, fermerNoms, fermerDroits, fermerPour, fusionner, lireListe, mdpPlace, ouvrirCoffre, PLACES, parcDe, sourcesDe, rolesDe, droitsPersoDe, signalDe } from './coffre.mjs';
@@ -6,7 +6,7 @@ import { neutraliser } from './amis.mjs';
 import { envoyer } from './push.mjs';
 
 const secret = globalThis.VEILLE = JSON.parse(process.env.VEILLE || readFileSync('secret.json', 'utf8'));
-const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { SOURCES, definirPerso } = await import('./lib/sources.mjs'), { FLUX_OUTILS } = await import('./lib/outils.mjs'), { decrire } = await import('./lib/systemes.mjs');
+const { ouvrir } = await import('./lib/db.mjs'), { Collecteur } = await import('./lib/collecteur.mjs'), { SOURCES, definirPerso } = await import('./lib/sources.mjs'), { FLUX_OUTILS } = await import('./lib/outils.mjs'), { decrire } = await import('./lib/systemes.mjs'), { grossesFuites, messageFuite } = await import('./lib/fuites.mjs');
 const JOUR = 864e5, ilya = j => new Date(Date.now() - j * JOUR).toISOString(), ETAT = 'etat/etat.bin', BASE = 'etat/base.db', MINI = 'etat/mini.db', AMIS = 'etat/amis.db';
 const sel = new Uint8Array(Buffer.from(secret.sel, 'base64')), cle = await deriver(secret.mdp, sel);
 mkdirSync('etat', { recursive: true }); mkdirSync('site', { recursive: true }); for (const f of [BASE, BASE + '-wal', BASE + '-shm', MINI, AMIS]) rmSync(f, { force: true });
@@ -48,6 +48,8 @@ else for (const x of hors) messages.push({ titre: `Exploitée, hors de ton parc 
 for (const x of neufs('alertes', m.tous(`SELECT id,titre FROM bulletin WHERE id LIKE 'certfr-alerte:%' AND date>=?`, ilya(14)), x => x.id).slice(0, 3)) messages.push({ titre: 'Alerte CERT-FR', corps: x.titre.slice(0, 200), url: './#bulletins?editeur=CERT-FR%20alertes' });
 const fins = m.tous('SELECT * FROM fin_support').map(x => decrire(x)).filter(x => x.statut === 'proche' && x.jours <= 30).map(x => ({ ...x, cran: x.jours <= 7 ? 7 : 30 }));
 for (const x of neufs('fins', fins, x => `${x.id}/${x.fin}/${x.cran}`).slice(0, 3)) messages.push({ titre: 'Fin de support proche', corps: `${x.nom}${x.edition ? ` (${x.edition})` : ''} : plus que ${x.jours} jours.`, url: './#systemes?etat=proche' });
+// Grosses fuites et cyberattaques, France et monde : une seule notification par événement.
+const fuites = grossesFuites(m, vus.fuites); vus.fuites = fuites.memoire; if (fuites.neufs.length > 4) messages.push({ titre: `${fuites.neufs.length} grosses fuites ou cyberattaques`, corps: fuites.neufs.map(x => x.titre).join(' · ').slice(0, 200), url: './#actus?nouveau=h' }); else for (const x of fuites.neufs) messages.push({ ...messageFuite(x), url: './#actus?nouveau=1' });
 if (process.env.ESSAI === 'true') messages.unshift({ titre: 'Veille SOC', corps: 'Les notifications marchent.', url: './#accueil' });
 
 // 4. Envoi. En cas d'échec, on réessaiera au prochain passage.
@@ -64,7 +66,7 @@ m.exec(`DELETE FROM cve WHERE priorite=4 AND date_ref<?`, ilya(120)); m.exec('DE
 const L = `(produits LIKE '%windows%' OR produits LIKE '%exchange server%')`;
 // Les dix dernières failles et publications de chaque produit suivi restent, même anciennes : un produit calme n'a pas une fiche vide.
 const dernieres = (x, sql) => { const n = new Map(), ids = []; for (const { id, parc } of x.tous(sql)) { const l = parc.split('|'); if (l.some(k => (n.get(k) ?? 0) < 10)) { ids.push(id); for (const k of l) n.set(k, (n.get(k) ?? 0) + 1); } } return JSON.stringify(ids); };
-const alleger = x => { x.db.exec('CREATE TEMP TABLE reste(id TEXT PRIMARY KEY)'); for (const s of ['SELECT id,parc FROM cve WHERE parc IS NOT NULL ORDER BY date_ref DESC', "SELECT id,parc FROM bulletin WHERE parc IS NOT NULL AND genre IN ('bulletin','cert') ORDER BY date DESC"]) x.exec('INSERT OR IGNORE INTO reste SELECT value FROM json_each(?)', dernieres(x, s)); x.db.exec(`PRAGMA journal_mode=DELETE; DELETE FROM reglage;
+const alleger = x => { x.db.exec('CREATE TEMP TABLE reste(id TEXT PRIMARY KEY)'); for (const s of ['SELECT id,parc FROM cve WHERE parc IS NOT NULL ORDER BY date_ref DESC', "SELECT id,parc FROM bulletin WHERE parc IS NOT NULL AND genre IN ('bulletin','cert') ORDER BY date DESC"]) x.exec('INSERT OR IGNORE INTO reste SELECT value FROM json_each(?)', dernieres(x, s)); x.db.exec(`PRAGMA journal_mode=DELETE; DELETE FROM reglage; UPDATE source SET curseur=NULL;
 DELETE FROM cve WHERE exploite=0 AND date_ref<'${ilya(31)}' AND NOT (date_ref>='${ilya(91)}' AND (priorite<=2 OR ${L})) AND id NOT IN (SELECT id FROM reste);
 UPDATE cve SET refs='[]', description=substr(description,1,170) WHERE priorite=4; UPDATE cve SET ms=NULL, produits=substr(produits,1,160) WHERE priorite=4 AND NOT ${L};
 UPDATE cve SET description=substr(description,1,900) WHERE priorite<4; UPDATE cve SET produits=substr(produits,1,1500) WHERE priorite<4 AND NOT ${L};

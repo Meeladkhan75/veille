@@ -41,6 +41,20 @@ const avis = (id, nom, url, chaque, json, o = {}) => ({ id, nom, genre: 'cert', 
   return k.bulletins(this, l);
 } });
 
+/** Presse de plusieurs pays par Google Actualités. Il ne rend que 100 articles : on demande donc peu d'heures à la fois, et on se souvient des 4 derniers jours pour regrouper un même événement. */
+const presse = (id, nom, chaque, editions, o = {}) => ({ id, nom, genre: 'actu', url: 'https://news.google.com/', chaque, ...o, async collecter(k) {
+  let v = {}; try { v = JSON.parse(k.curseur(id) ?? '{}'); } catch {} const debut = Date.now(), h = v.t ? Math.min(96, Math.max(3, Math.ceil((debut - v.t) / 36e5) + 2)) : 96;
+  const vus = new Map((v.l ?? []).filter(x => debut - Date.parse(x.date) < 4 * JOUR).map(x => [x.url, x])); let lus = 0, refus = null;
+  for (const [q, hl, gl] of editions) {
+    try { const r = await k.brut(`https://news.google.com/rss/search?q=${encodeURIComponent(`(${q}) when:${h}h`)}&hl=${hl}&gl=${gl}&ceid=${gl}:${hl.split('-')[0]}`, { delai: 25e3 }); for (const x of A.lireFlux(await r.text())) if (!vus.has(x.url)) vus.set(x.url, { titre: x.titre, url: x.url, date: x.date }); lus++; } catch (e) { refus = e; }
+    if (editions.length > 1) await pause(1200);
+  }
+  if (!lus) throw refus ?? new Error('Aucune réponse');
+  const l = [...vus.values()].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 1500); k.curseur(id, JSON.stringify({ t: debut, l }));
+  const g = A.regrouper(l, o.communs).filter(x => (x.medias ?? 1) >= (o.medias ?? 1) + (o.medias && A.AILLEURS.test(x.titre) ? 1 : 0)); return g.length ? k.bulletins(this, g) : 0;
+} });
+const REVENDIQUE = 'Non confirmé, revendication d’un pirate. ';
+
 const SYSTEMES = ['windows', 'windows-server', 'msexchange', 'macos', 'ios', 'linux', 'ubuntu', 'debian', 'rhel', 'esxi'];
 export const SOURCES = [
   // ---- Référentiels CVE ----
@@ -89,6 +103,18 @@ export const SOURCES = [
       const r = await k.brut('https://epss.empiricalsecurity.com/epss_scores-current.csv.gz');
       const b = Buffer.from(await r.arrayBuffer());
       return k.epss((b[0] === 0x1f ? gunzipSync(b) : b).toString());
+    } },
+  /* Failles exploitées vues par d'autres que la CISA : l'ENISA (réseau européen des CSIRT) et les pièges de Shadowserver, lus chez le CERT du Luxembourg. */
+  { id: 'kev-europe', nom: 'ENISA et Shadowserver (failles exploitées)', genre: 'cve', chaque: 15 * MIN, url: 'https://vulnerability.circl.lu/kev-catalogs',
+    async collecter(k) {
+      const QUI = { 'cce329bf-df49-4c6e-a027-80be2e6483bd': 'ENISA', 'c8fb6bf1-f81f-4cb8-95b1-eadbb3b54ee8': 'Shadowserver' }, cur = k.curseur(this.id), debut = new Date(Date.parse(cur ?? '') - 2 * JOUR || Date.now() - 30 * JOUR).toISOString().slice(0, 10), an = new Date().getFullYear() - 2, l = new Map();
+      for (let p = 1; p <= 12; p++) { // limite publique : 20 demandes par minute
+        const j = await (await k.brut(`https://vulnerability.circl.lu/api/kev/?per_page=100&page=${p}&date_from=${debut}`, { delai: 30e3 })).json();
+        for (const x of j.data) { const qui = QUI[x.gcve?.origin_uuid], id = x.vulnerability?.vulnId; if (!qui || !/^CVE-\d{4}-\d+$/.test(id) || x.status?.exploited !== true || (qui === 'Shadowserver' && +id.slice(4, 8) < an) || (l.has(id) && qui !== 'ENISA')) continue;
+          const n = Object.fromEntries(String(x.scope?.notes ?? '').split(' | ').map(y => [y.split(': ')[0], y.split(': ').slice(1).join(': ')])), vu = x.timestamps?.recorded_at ?? new Date().toISOString(); l.set(id, { id, signal: qui, produits: n.Affected?.replace(' / ', ' '), description: n.Description, vu, depuis: vu, complement: true }); }
+        if (j.data.length < 100 || p * 100 >= j.metadata.count) break; await pause(1500);
+      }
+      k.curseur(this.id, new Date().toISOString()); return k.cves([...l.values()], this);
     } },
   // ---- CERT ----
   flux('certfr-alerte', 'CERT-FR alertes', 'cert', 'https://cert.cyber.gouv.fr/alerte/feed/', 5 * MIN, { gravite: 'alerte' }),
@@ -178,7 +204,18 @@ export const SOURCES = [
   flux('databreaches', 'DataBreaches', 'actu', 'https://www.databreaches.net/feed/', 15 * MIN, { filtre: recent }),
   flux('lmi', 'Le Monde Informatique', 'actu', 'https://www.lemondeinformatique.fr/flux-rss/thematique/securite/rss.xml', 15 * MIN, { filtre: recent }),
   flux('undernews', 'UnderNews', 'actu', 'https://www.undernews.fr/feed', 15 * MIN, { filtre: recent }),
-  flux('presse-fr', 'Presse française', 'actu', 'https://news.google.com/rss/search?q=' + encodeURIComponent('cyberattaque OR "fuite de données" OR "piratage informatique" when:4d') + '&hl=fr&gl=FR&ceid=FR:fr', 20 * MIN, { lire: t => A.regrouper(A.lireFlux(t)) }),
+  presse('presse-fr', 'Presse française', 10 * MIN, [['cyberattaque OR piratage OR piraté OR "fuite de données" OR "vol de données" OR intrusion', 'fr', 'FR']], { filtre: x => A.estAttaque(x.titre) || cyber({ ...x, categorie: '' }) }),
+  presse('presse-monde', 'Presse mondiale', 20 * MIN, [['cyberattack OR "data breach" OR ransomware OR hacked', 'en-US', 'US'], ['cyberattack OR "data breach" OR ransomware OR hacked', 'en-GB', 'GB'], ['cyberattack OR "data breach" OR ransomware', 'en-IN', 'IN'], ['cyberattack OR "data breach" OR ransomware', 'en-AU', 'AU'],
+    ['Cyberangriff OR Datenleck OR Hackerangriff', 'de', 'DE'], ['ciberataque OR "filtración de datos" OR hackeo', 'es', 'ES'], ['"attacco hacker" OR "attacco informatico" OR "data breach"', 'it', 'IT'], ['cyberaanval OR datalek OR gehackt', 'nl', 'NL'], ['ciberataque OR "vazamento de dados" OR "ataque hacker"', 'pt-BR', 'BR']], { medias: 2, communs: 2 }),
+  flux('frenchbreaches', 'FrenchBreaches', 'actu', 'https://frenchbreaches.com/feed.xml', 10 * MIN, { filtre: recent, lire: t => A.lireFlux(t).map(x => ({ ...x, titre: /fuite|pirat|cyber|attaque|vol de/i.test(x.titre) ? x.titre : 'Fuite de données : ' + x.titre, resume: (/confirmed/i.test(x.categorie ?? '') ? 'Fuite confirmée. ' : REVENDIQUE) + (x.resume ?? '') })) }),
+  flux('fuitesinfos', 'Fuites Infos', 'actu', 'https://fuitesinfos.fr/feed.xml', 10 * MIN, { filtre: recent, lire: t => A.lireFlux(t).map(x => ({ ...x, resume: (/revendiqu/i.test(x.titre) ? REVENDIQUE : '') + (x.resume ?? '') })) }),
+  flux('cyberattaque-org', 'Cyberattaque.org', 'actu', 'https://www.cyberattaque.org/feed/', 10 * MIN, { filtre: recent, lire: t => A.lireFlux(t).map(x => ({ ...x, resume: (/revendiqu/i.test(x.titre) ? REVENDIQUE : '') + (x.resume ?? '') })) }),
+  flux('hackmanac', 'Hackmanac', 'actu', 'https://bsky.app/profile/hackmanac.com/rss', 10 * MIN, { filtre: recent, lire: A.lireHackmanac }),
+  flux('securitynl', 'Security.nl (Pays-Bas)', 'actu', 'https://www.security.nl/rss/headlines.xml', 15 * MIN, { filtre: x => recent(x) && A.estAttaque(x.titre) }),
+  flux('hackread', 'Hackread', 'actu', 'https://hackread.com/feed/', 15 * MIN, { filtre: recent }),
+  flux('osssec', 'oss-security', 'actu', 'https://seclists.org/rss/oss-sec.rss', 15 * MIN, { filtre: x => recent(x) && !/^re:/i.test(x.titre) }),
+  flux('tenable', 'Tenable', 'actu', 'https://www.tenable.com/blog/feed', 15 * MIN, { filtre: x => recent(x) && (x.cves.length || SUJET.test(x.titre)) }),
+  flux('vulncheck', 'VulnCheck', 'actu', 'https://www.vulncheck.com/feed/blog/atom.xml', 30 * MIN, { filtre: recent }),
   flux('fuites-fr', 'Bonjour la fuite', 'actu', 'https://bonjourlafuite.eu.org/feed.xml', 30 * MIN, { lire: t => A.lireFlux(t).map(x => ({ ...x, resume: `${/🟢/u.test(x.titre) ? 'Fuite confirmée' : /🟠/u.test(x.titre) ? 'Revendication crédible' : 'Revendication peu fiable'}. Données : ${x.resume}`, titre: 'Fuite de données : ' + x.titre.replace(/^[^\p{L}\d]+/u, '') })) }),
   flux('itconnect', 'IT-Connect', 'actu', 'https://www.it-connect.fr/feed/', 20 * MIN, { filtre: cyber }),
   flux('next', 'Next', 'actu', 'https://next.ink/feed/', 20 * MIN, { filtre: cyber }),

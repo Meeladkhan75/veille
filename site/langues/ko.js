@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1739;
+export const taille = 1740;
 export default {
   0: "모니터링 및 대응",
   1: "알림 켜기",
@@ -451,7 +451,7 @@ export default {
   1574: "아니요",
   1576: "(전 세계)",
   1577: "알 수 없는 국가",
-  1579: "약 1시간",
+  1579: "약 {#}분",
   1580: "새 항목 없음",
   1581: "온라인",
   1582: "오프라인",
@@ -468,4 +468,5 @@ export default {
   1736: "새 항목만: 1시간",
   1737: "새 항목만: 24시간",
   1738: "정렬: 선택한 열",
+  1739: "세계 언론",
 };

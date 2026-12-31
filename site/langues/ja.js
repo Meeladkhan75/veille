@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1739;
+export const taille = 1740;
 export default {
   0: "監視と対応",
   1: "通知をオンにする",
@@ -418,7 +418,7 @@ export default {
   1574: "いいえ",
   1576: "（全世界）",
   1577: "国不明",
-  1579: "約 1 時間",
+  1579: "約 {#} 分",
   1580: "新着なし",
   1581: "オンライン",
   1582: "オフライン",
@@ -435,4 +435,5 @@ export default {
   1736: "新着のみ: 1時間",
   1737: "新着のみ: 24時間",
   1738: "並べ替え: 選択した列",
+  1739: "世界の報道",
 };

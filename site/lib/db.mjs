@@ -98,12 +98,12 @@ class Magasin {
     this.exec("DELETE FROM bulletin WHERE id LIKE 'versions:%' AND parc IS NULL"); // versions d'un produit retiré du parc
   }
 
-  #ecrire(c, avant) {
+  #ecrire(c, avant, depuis) {
     c.parc = trouverParc(this.regles, c.produits || (c.description || '').slice(0, 250));
     c.exploite = c.kev_date || c.ms_exploite || c.signal ? 1 : 0;
     c.priorite = priorite(c);
     // La faille devient plus grave après sa découverte : elle redevient « non lue ».
-    if (avant && (c.exploite && !avant.exploite || c.priorite <= 2 && c.priorite < avant.priorite)) c.evt = c.kev_date && !avant.kev_date && Date.now() - Date.parse(c.kev_date) > 3 * 864e5 ? c.kev_date : new Date().toISOString();
+    if (avant && (c.exploite && !avant.exploite || c.priorite <= 2 && c.priorite < avant.priorite)) c.evt = c.kev_date && !avant.kev_date && Date.now() - Date.parse(c.kev_date) > 3 * 864e5 ? c.kev_date : depuis && Date.now() - Date.parse(depuis) > 36e5 ? depuis : new Date().toISOString();
     c.date_ref = [c.publie, c.kev_date].filter(Boolean).sort().at(-1) ?? c.modifie ?? c.vu;
     this.q(`INSERT OR REPLACE INTO cve(${CHAMPS}) VALUES(${CHAMPS.map(() => '?')})`).run(...CHAMPS.map(k => c[k] ?? null));
     return c;
@@ -114,12 +114,12 @@ class Magasin {
     const avant = this.un('SELECT * FROM cve WHERE id=?', n.id);
     const c = { ...(avant ?? { vu: n.vu ?? new Date().toISOString() }) };
     for (const [k, v] of Object.entries(n)) {
-      if (v == null || v === '' || k === 'vu' || k === 'complement') continue;
+      if (v == null || v === '' || k === 'vu' || k === 'complement' || k === 'depuis') continue; if (k === 'signal' && avant?.signal) continue;
       if (n.complement && avant?.[k] && ['titre', 'description', 'produits'].includes(k)) continue; // ne remplace pas une fiche plus riche
       if (['cvss', 'cvss_rang', 'cvss_src', 'vecteur'].includes(k) && (n.cvss == null || (n.cvss_rang ?? 0) < (avant?.cvss_rang ?? 0))) continue;
       c[k] = v;
     }
-    const apres = this.#ecrire(c, avant);
+    const apres = this.#ecrire(c, avant, n.depuis);
     return { nouveau: !avant, avant, apres };
   }
   supprimerCve(id) { this.exec('DELETE FROM cve WHERE id=?', id); }

@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1739;
+export const taille = 1740;
 export default {
   0: "İzleme ve müdahale",
   1: "Bildirimleri aç",
@@ -428,7 +428,7 @@ export default {
   1574: "hayır",
   1576: "dünya genelinde",
   1577: "Bilinmeyen ülke",
-  1579: "yaklaşık 1 sa",
+  1579: "yaklaşık {#} dk",
   1580: "yeni bir şey yok",
   1581: "Çevrimiçi",
   1582: "Çevrimdışı",
@@ -445,4 +445,5 @@ export default {
   1736: "Yalnızca yeni: 1 sa",
   1737: "Yalnızca yeni: 24 sa",
   1738: "Sıralama: seçilen sütun",
+  1739: "Dünya basını",
 };

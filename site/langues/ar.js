@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1739;
+export const taille = 1740;
 export default {
   0: "الرصد والاستجابة",
   1: "تفعيل الإشعارات",
@@ -371,7 +371,7 @@ export default {
   1574: "لا",
   1576: "في العالم",
   1577: "بلد غير معروف",
-  1579: "حوالي ساعة",
+  1579: "حوالي {#} دقيقة",
   1580: "لا جديد",
   1581: "متصل",
   1582: "غير متصل",
@@ -388,4 +388,5 @@ export default {
   1736: "الجديد فقط: ساعة",
   1737: "الجديد فقط: 24 ساعة",
   1738: "الترتيب: العمود المختار",
+  1739: "الصحافة العالمية",
 };
