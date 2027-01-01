@@ -4,8 +4,11 @@ import { t as init } from './sqlite3.mjs';
 import { preparer } from './shim.js';
 import { cleDe, deriver, deriverBrut, deTexte, enTexte, fermer, fermerListe, fusionner, jeton, jetonPresence, lireListe, mdpPlace, ouvrirCoffre, ouvrirPour, lireNom, lireDroits, droitsComplets, droitsPersoDe, parcDe, sourcesDe, PLACES, rolesDe, selDe, signalDe } from './coffre.mjs';
 
-const idb = new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
-const kv = async (mode, f) => { const d = await idb; return new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = () => ko(t.error); }); };
+// Le navigateur ferme parfois cette base tout seul (mise en veille, ménage, autre onglet). On la rouvre alors, et on refait la demande une fois.
+let base = null;
+const ouvrirBase = () => base ??= new Promise((ok, ko) => { const r = indexedDB.open('veille', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { const d = r.result; d.onclose = () => { base = null; }; d.onversionchange = () => { d.close(); base = null; }; ok(d); }; r.onerror = () => { base = null; ko(r.error); }; });
+const demander = (d, mode, f) => new Promise((ok, ko) => { const t = d.transaction('kv', mode), r = f(t.objectStore('kv')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => ko(t.error ?? r.error ?? new DOMException('Base du navigateur fermée', 'AbortError')); });
+const kv = async (mode, f) => { const p = ouvrirBase(); try { return await demander(await p, mode, f); } catch (e) { if (e?.name === 'QuotaExceededError') throw e; if (base === p) { base = null; p.then(d => d.close()).catch(() => {}); } return demander(await ouvrirBase(), mode, f); } };
 const lire = k => kv('readonly', s => s.get(k)), ecrire = (k, v) => kv('readwrite', s => s.put(v, k)), oublier = k => kv('readwrite', s => s.delete(k));
 const LOCALES = ['triage', 'entrainement', 'incident', 'incident_note', 'incident_ioc', 'alerte', 'lu']; // ce que tu saisis reste dans le téléphone
 const memes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
