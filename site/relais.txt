@@ -1,5 +1,6 @@
-// Veille SOC : t'envoie un e-mail quand une personne invitée se connecte pour la première fois sur un appareil, et retient quand chacune a ouvert l'application.
+// Veille SOC : te prévient, par e-mail ou sur Discord, quand une personne invitée se connecte pour la première fois sur un appareil, et retient quand chacune a ouvert l'application.
 // Ce script reste dans ton compte Google. Ne le partage pas : il contient ton secret.
+// L'adresse IP et le lieu sont envoyés dans l'alerte, jamais gardés ici.
 const SECRET = '__SECRET__';
 const APPAREILS = ['iPhone', 'iPad', 'Android', 'Mac', 'Windows', 'Linux'];
 
@@ -7,7 +8,7 @@ function doGet() { return ContentService.createTextOutput('Relais Veille SOC'); 
 
 function doPost(e) {
   let r = { ok: false };
-  try { const d = JSON.parse(e.postData.contents); r = d.p !== undefined ? { ok: present(d.p) } : d.qui ? enLigne(d) : { ok: seul(d) }; } catch (x) { console.log(String(x)); }
+  try { const d = JSON.parse(e.postData.contents); r = d.p !== undefined ? { ok: present(d.p) } : d.discord !== undefined ? { ok: relier(d) } : d.qui ? enLigne(d) : { ok: seul(d) }; } catch (x) { console.log(String(x)); }
   return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -23,7 +24,16 @@ function enLigne(d) {
   const P = PropertiesService.getScriptProperties(), tout = P.getProperties(), vus = {}, l = d.qui.filter(function (p) { return /^[0-9a-f]{40}$/.test(p); });
   l.forEach(function (p) { const t = tout['la_' + p]; if (t === undefined) P.setProperty('la_' + p, '0'); else if (Number(t)) vus[p] = Math.max(0, Math.round((Date.now() - Number(t)) / 1000)); });
   Object.keys(tout).forEach(function (c) { if (c.indexOf('la_') === 0 && l.indexOf(c.slice(3)) < 0) P.deleteProperty(c); });
-  return { ok: true, vus: vus };
+  return { ok: true, vus: vus, v: 2, discord: !!tout.DISCORD };
+}
+
+// Ton application donne le lien de ton salon. Un message d'essai doit passer, sinon le lien n'est pas gardé. Un lien vide fait revenir aux e-mails.
+function relier(d) {
+  if (d.s !== SECRET) return false; const P = PropertiesService.getScriptProperties();
+  if (!d.discord) { P.deleteProperty('DISCORD'); return true; }
+  if (!/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\/\d{5,}\/[\w-]{20,}$/.test(d.discord)) return false;
+  if (!surDiscord(d.discord, 'Veille SOC : alertes activées', 'Les connexions des personnes invitées arriveront ici. Garde ce salon privé : les alertes contiennent des adresses IP.')) return false;
+  P.setProperty('DISCORD', d.discord); return true;
 }
 
 function seul(d) {
@@ -46,9 +56,27 @@ function traiter(d) {
   const nom = P.getProperty('nom_' + d.j); if (!nom) return false;
   const vus = JSON.parse(P.getProperty('vus_' + d.j) || '[]'); if (vus.indexOf(d.a) >= 0 || vus.length >= 10) return true;
   const quoi = APPAREILS.indexOf(d.q) >= 0 ? d.q : 'appareil inconnu', heure = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy à HH:mm');
-  ecrire('Veille SOC : ' + nom + ' vient de se connecter', nom + ' vient de se connecter avec son code.\n\nAppareil : ' + quoi + (vus.length ? ' (appareil n° ' + (vus.length + 1) + ' avec ce code)' : '') + '\nDate : ' + heure + '\n\nTu ne reconnais pas cette connexion ? Ouvre Veille SOC, Sources et réglages, puis Retirer.');
+  ecrire('Veille SOC : ' + nom + ' vient de se connecter', nom + ' vient de se connecter avec son code.\n\nAppareil : ' + quoi + (vus.length ? ' (appareil n° ' + (vus.length + 1) + ' avec ce code)' : '') + details(d.x) + '\nDate : ' + heure + '\n\nTu ne reconnais pas cette connexion ? Ouvre Veille SOC, Sources et réglages, puis Retirer.');
   vus.push(d.a); P.setProperty('vus_' + d.j, JSON.stringify(vus));
   return true;
 }
 
-function ecrire(sujet, texte) { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), sujet, texte); }
+// Ces lignes viennent de l'appareil de la personne : on les raccourcit et on n'en garde que du texte simple.
+function details(x) {
+  if (!x || typeof x !== 'object') return '';
+  return [['Modèle', x.modele], ['Système', x.sys], ['Navigateur', x.nav], ['Lieu approximatif', x.lieu], ['Adresse IP', x.ip], ['Opérateur', x.ope]].map(function (l) {
+    const v = String(l[1] || '').replace(/[^\p{L}\p{N} .,:()'’\/_-]/gu, ' ').replace(/\/\//g, ' ').trim().slice(0, 90); return v ? '\n' + l[0] + ' : ' + v : '';
+  }).join('');
+}
+
+// Sur Discord si ton salon est relié, sinon par e-mail. Si Discord ne répond pas, l'e-mail prend le relais.
+function ecrire(sujet, texte) {
+  const lien = PropertiesService.getScriptProperties().getProperty('DISCORD');
+  if (lien && surDiscord(lien, sujet, texte)) return;
+  MailApp.sendEmail(Session.getEffectiveUser().getEmail(), sujet, texte);
+}
+
+function surDiscord(lien, sujet, texte) {
+  const propre = function (s) { return s.replace(/[\\*_~`|>#\[\]()]/g, '\\$&'); };
+  try { const r = UrlFetchApp.fetch(lien, { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ content: ('**' + propre(sujet) + '**\n' + propre(texte)).slice(0, 1900), allowed_mentions: { parse: [] } }) }); return r.getResponseCode() < 300; } catch (x) { console.log(String(x)); return false; }
+}

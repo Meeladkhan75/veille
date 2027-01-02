@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "모니터링 및 대응",
   1: "알림 켜기",
@@ -31,7 +31,7 @@ export default {
   44: "Safari에서: Share를 탭한 다음 \"Home Screen에 추가\"를 탭한 다음 아이콘을 열고 거기에서 비밀번호를 입력합니다.",
   45: "데이터를 여는 중…",
   46: "비밀번호",
-  47: "초대 코드를 사용하면 첫 번째 로그인이 초대 한 사람에게 보고됩니다 : 귀하의 이름, 장치 유형 및 시간.",
+  47: "초대 코드를 사용하면 첫 로그인이 초대한 사람에게 전달됩니다: 이름, 시간, 기기, 기기의 시스템, 브라우저, 대략적인 도시, IP 주소. 위치는 geojs.io에서 제공합니다.",
   48: "비밀번호를 입력하세요. 한 번만 묻습니다.",
   49: "다시 시도",
   50: "잠금 해제 중…",
@@ -470,4 +470,5 @@ export default {
   1738: "정렬: 선택한 열",
   1739: "세계 언론",
   1740: "원제: {}",
+  1586: "기기, 위치, IP 주소를 받으려면 Google 스크립트를 업데이트하세요.",
 };

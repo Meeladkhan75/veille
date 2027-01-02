@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "Monitorização e resposta",
   1: "Ativar as notificações",
@@ -31,7 +31,7 @@ export default {
   44: "No Safari: toque em Compartilhar, em seguida, “Adicionar à tela inicial”.",
   45: "A abrir os teus dados…",
   46: "Palavra-passe",
-  47: "Com um código de convite, seu primeiro login é relatado à pessoa que o convidou: seu nome, tipo de dispositivo e hora.",
+  47: "Com um código de convite, seu primeiro acesso é informado à pessoa que convidou você: seu nome, a hora, seu dispositivo, o sistema dele, seu navegador, sua cidade aproximada e seu endereço IP. A localização é fornecida por geojs.io.",
   48: "Introduz a tua palavra-passe. Só será pedida uma vez.",
   49: "Tentar novamente",
   50: "A desbloquear…",
@@ -544,4 +544,5 @@ export default {
   1738: "Ordem: coluna escolhida",
   1739: "Imprensa mundial",
   1740: "Título original: {}",
+  1586: "Para receber o dispositivo, a localização e o endereço IP, atualize seu script do Google.",
 };

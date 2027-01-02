@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "Überwachung und Reaktion",
   1: "Benachrichtigungen aktivieren",
@@ -33,7 +33,7 @@ export default {
   44: "In Safari: Tippen Sie auf Teilen, dann auf „Zusätz auf den Startbildschirm“. Öffnen Sie dann das Symbol und geben Sie dort Ihr Passwort ein.",
   45: "Daten werden geöffnet…",
   46: "Passwort",
-  47: "Mit einem Einladungskode wird Ihre erste Anmeldung an die Person gemeldet, die Sie eingeladen hat: Ihren Vornamen, Gerätetyp und Uhrzeit.",
+  47: "Mit einem Einladungscode wird deine erste Anmeldung der Person gemeldet, die dich eingeladen hat: dein Vorname, die Uhrzeit, dein Gerät, sein System, dein Browser, deine ungefähre Stadt und deine IP-Adresse. Der Standort kommt von geojs.io.",
   48: "Gib dein Passwort ein. Du wirst nur einmal gefragt.",
   49: "Erneut versuchen",
   50: "Wird entsperrt…",
@@ -542,4 +542,5 @@ export default {
   1738: "Sortierung: gewählte Spalte",
   1739: "Internationale Presse",
   1740: "Originaltitel: {}",
+  1586: "Um Gerät, Standort und IP-Adresse zu erhalten, aktualisiere dein Google-Skript.",
 };

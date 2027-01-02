@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "İzleme ve müdahale",
   1: "Bildirimleri aç",
@@ -29,7 +29,7 @@ export default {
   44: "Safari’de: Share’a dokunun, ardından “Home Screen’a Ekle” butonuna dokunun.",
   45: "Verilerin açılıyor…",
   46: "Parola",
-  47: "Bir davet kodu ile, ilk girişiniz sizi davet eden kişiye bildirilir: ilk adınız, cihaz türünüz ve saatiniz.",
+  47: "Davet koduyla ilk girişiniz sizi davet eden kişiye bildirilir: adınız, saat, cihazınız, cihazın sistemi, tarayıcınız, yaklaşık şehriniz ve IP adresiniz. Konumu geojs.io sağlar.",
   48: "Parolanı gir. Yalnızca bir kez sorulacak.",
   49: "Tekrar dene",
   50: "Kilit açılıyor…",
@@ -447,4 +447,5 @@ export default {
   1738: "Sıralama: seçilen sütun",
   1739: "Dünya basını",
   1740: "Özgün başlık: {}",
+  1586: "Cihazı, konumu ve IP adresini almak için Google komut dosyanızı güncelleyin.",
 };

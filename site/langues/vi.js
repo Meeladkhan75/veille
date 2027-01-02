@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "Giám sát và ứng phó",
   1: "Bật thông báo",
@@ -28,7 +28,7 @@ export default {
   42: "Đồng nghiệp",
   45: "Đang mở dữ liệu của bạn…",
   46: "Mật khẩu",
-  47: "Với mã mời, lần đăng nhập đầu tiên của bạn được báo cáo cho người mời bạn: tên, loại thiết bị và thời gian.",
+  47: "Với mã mời, lần đăng nhập đầu tiên của bạn được báo cho người đã mời bạn: tên, thời gian, thiết bị, hệ điều hành, trình duyệt, thành phố gần đúng và địa chỉ IP của bạn. Vị trí do geojs.io cung cấp.",
   48: "Nhập mật khẩu của bạn. Chỉ hỏi một lần.",
   49: "Thử lại",
   50: "Đang mở khóa…",
@@ -507,4 +507,5 @@ export default {
   1738: "Sắp xếp: cột đã chọn",
   1739: "Báo chí thế giới",
   1740: "Tiêu đề gốc: {}",
+  1586: "Để nhận thiết bị, vị trí và địa chỉ IP, hãy cập nhật tập lệnh Google của bạn.",
 };

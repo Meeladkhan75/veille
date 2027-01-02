@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "Pemantauan dan respons",
   1: "Aktifkan notifikasi",
@@ -29,7 +29,7 @@ export default {
   44: "Di Safari: ketuk Share, kemudian “Add to Home Screen”.Kemudian buka ikon dan masukkan kata sandi Anda di sana.",
   45: "Membuka data Anda…",
   46: "Kata sandi",
-  47: "Dengan kode undangan, login pertama Anda dilaporkan kepada orang yang mengundang Anda: nama pertama Anda, jenis perangkat dan waktu.",
+  47: "Dengan kode undangan, login pertama Anda dilaporkan kepada orang yang mengundang Anda: nama depan, waktu, perangkat, sistemnya, browser, perkiraan kota, dan alamat IP Anda. Lokasi diberikan oleh geojs.io.",
   48: "Masukkan kata sandi Anda. Hanya diminta sekali.",
   49: "Coba lagi",
   50: "Membuka kunci…",
@@ -515,4 +515,5 @@ export default {
   1738: "Urutan: kolom pilihan",
   1739: "Pers dunia",
   1740: "Judul asli: {}",
+  1586: "Untuk menerima perangkat, lokasi, dan alamat IP, perbarui skrip Google Anda.",
 };

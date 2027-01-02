@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "Monitorizare și răspuns",
   1: "Activează notificările",
@@ -29,7 +29,7 @@ export default {
   44: "În Safari: atingeți Share, apoi „Add to Home Screen”.",
   45: "Se deschid datele tale…",
   46: "Parolă",
-  47: "Cu un cod de invitație, prima dvs. conectare este raportată persoanei care v-a invitat: numele dvs., tipul de dispozitiv și ora.",
+  47: "Cu un cod de invitație, prima ta conectare este raportată persoanei care te-a invitat: prenumele, ora, dispozitivul, sistemul lui, browserul, orașul aproximativ și adresa ta IP. Locația este oferită de geojs.io.",
   48: "Introdu parola. Ți se va cere o singură dată.",
   49: "Încearcă din nou",
   50: "Se deblochează…",
@@ -533,4 +533,5 @@ export default {
   1738: "Sortare: coloana aleasă",
   1739: "Presa mondială",
   1740: "Titlu original: {}",
+  1586: "Pentru a primi dispozitivul, locația și adresa IP, actualizează scriptul Google.",
 };

@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "监测与响应",
   1: "开启通知",
@@ -29,7 +29,7 @@ export default {
   44: "在 Safari 中:點一下「分享」,然後點一下「添加到主屏幕」,然後開啟標誌並在那裡輸入您的密碼。",
   45: "正在打开你的数据…",
   46: "密码",
-  47: "通过邀请代码,您的第一次登录会被报告给邀请您的人:您的姓名,设备类型和时间。",
+  47: "使用邀请码时，您的首次登录会通知邀请您的人：您的名字、时间、设备、设备系统、浏览器、大致所在城市和 IP 地址。位置信息由 geojs.io 提供。",
   48: "请输入密码。只会询问一次。",
   49: "重试",
   50: "正在解锁…",
@@ -462,4 +462,5 @@ export default {
   1738: "排序：所选列",
   1739: "世界媒体",
   1740: "原标题：{}",
+  1586: "要接收设备、位置和 IP 地址，请更新您的 Google 脚本。",
 };

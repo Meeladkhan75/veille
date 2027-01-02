@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "監視と対応",
   1: "通知をオンにする",
@@ -28,7 +28,7 @@ export default {
   44: "Safari では、「Share」をタップし、「Home Screen に追加」をタップし、アイコンを開いてパスワードを入力します。",
   45: "データを開いています…",
   46: "パスワード",
-  47: "招待コードを使用すると、最初のサインインは、あなたを招待した人に報告されます:あなたの名前、デバイスタイプ、時刻。",
+  47: "招待コードを使うと、最初のサインインが招待した人に通知されます:名前、時刻、デバイス、そのシステム、ブラウザー、おおよその都市、IPアドレス。位置情報は geojs.io が提供します。",
   48: "パスワードを入力してください。入力は一度だけです。",
   49: "再試行",
   50: "ロック解除中…",
@@ -437,4 +437,5 @@ export default {
   1738: "並べ替え: 選択した列",
   1739: "世界の報道",
   1740: "元のタイトル：{}",
+  1586: "デバイス、場所、IPアドレスを受け取るには、Googleスクリプトを更新してください。",
 };

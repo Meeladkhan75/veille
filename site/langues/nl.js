@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "Bewaking en reactie",
   1: "Meldingen inschakelen",
@@ -32,7 +32,7 @@ export default {
   42: "Collega",
   45: "Je gegevens worden geopend…",
   46: "Wachtwoord",
-  47: "Met een uitnodigingscode wordt uw eerste aanmelding gemeld aan de persoon die u heeft uitgenodigd: uw voornaam, apparaattype en tijd.",
+  47: "Met een uitnodigingscode wordt je eerste aanmelding gemeld aan de persoon die je heeft uitgenodigd: je voornaam, het tijdstip, je apparaat, het systeem ervan, je browser, je stad bij benadering en je IP-adres. De locatie komt van geojs.io.",
   48: "Voer je wachtwoord in. Dit wordt maar één keer gevraagd.",
   49: "Opnieuw proberen",
   50: "Ontgrendelen…",
@@ -554,4 +554,5 @@ export default {
   1738: "Sortering: gekozen kolom",
   1739: "Wereldpers",
   1740: "Oorspronkelijke titel: {}",
+  1586: "Werk je Google-script bij om het apparaat, de locatie en het IP-adres te ontvangen.",
 };

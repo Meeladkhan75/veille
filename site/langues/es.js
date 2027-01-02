@@ -1,5 +1,5 @@
 // Textes dans cette langue, par numéro de ligne de en.js. Les plus courts sont écrits à la main, les phrases longues viennent d'un traducteur libre (M2M100) et ont été contrôlées par retraduction.
-export const taille = 1741;
+export const taille = 1753;
 export default {
   0: "Vigilancia y respuesta",
   1: "Activar las notificaciones",
@@ -29,7 +29,7 @@ export default {
   42: "Colega",
   45: "Abriendo tus datos…",
   46: "Contraseña",
-  47: "Con un código de invitación, tu primera sesión se informa a la persona que te invitó: tu nombre, tipo de dispositivo y hora.",
+  47: "Con un código de invitación, tu primera conexión se comunica a la persona que te invitó: tu nombre, la hora, tu dispositivo, su sistema, tu navegador, tu ciudad aproximada y tu dirección IP. La ubicación la proporciona geojs.io.",
   48: "Escribe tu contraseña. Solo se te pedirá una vez.",
   49: "Reintentar",
   50: "Desbloqueando…",
@@ -525,4 +525,5 @@ export default {
   1738: "Orden: columna elegida",
   1739: "Prensa mundial",
   1740: "Título original: {}",
+  1586: "Para recibir el dispositivo, la ubicación y la dirección IP, actualiza tu script de Google.",
 };
